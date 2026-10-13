@@ -1,0 +1,318 @@
+import { createServer } from 'node:http';
+import { readFile, stat } from 'node:fs/promises';
+import path from 'node:path';
+import { loadConfig, saveLocal, publicProviders, publicSettings, resolveProvider } from './src/config.js';
+import * as db from './src/db.js';
+import * as search from './src/search.js';
+import * as capture from './src/capture.js';
+import { listModels, ping } from './src/llm.js';
+import { nowIso, dedupeTags, wordCount, textHash } from './src/util.js';
+import { urlKey } from './src/util.js';
+
+const ROOT = path.resolve(import.meta.dirname);
+const PUBLIC = path.join(ROOT, 'public');
+
+const MIME = {
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'text/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.svg': 'image/svg+xml',
+  '.json': 'application/json; charset=utf-8',
+  '.png': 'image/png',
+  '.ico': 'image/x-icon',
+  '.txt': 'text/plain; charset=utf-8',
+};
+
+function send(res, code, body, type = 'application/json; charset=utf-8') {
+  const payload = type.startsWith('application/json') ? JSON.stringify(body) : body;
+  res.writeHead(code, {
+    'content-type': type,
+    'cache-control': 'no-store',
+    'access-control-allow-origin': '*',
+    'access-control-allow-methods': 'GET, POST, PATCH, DELETE, OPTIONS',
+    'access-control-allow-headers': 'content-type',
+  });
+  res.end(payload);
+}
+
+const ok = (res, data) => send(res, 200, data);
+const bad = (res, msg, code = 400) => send(res, code, { error: String(msg) });
+
+function readBody(req) {
+  return new Promise((resolve, reject) => {
+    let data = '';
+    let size = 0;
+    req.on('data', (c) => {
+      size += c.length;
+      if (size > 8 * 1024 * 1024) { reject(new Error('Body too large (8 MB limit).')); req.destroy(); return; }
+      data += c;
+    });
+    req.on('end', () => {
+      if (!data) return resolve({});
+      const ct = (req.headers['content-type'] || '').toLowerCase();
+      try {
+        resolve(ct.includes('json') ? JSON.parse(data) : Object.fromEntries(new URLSearchParams(data)));
+      } catch {
+        reject(new Error('Request body is not valid JSON.'));
+      }
+    });
+    req.on('error', reject);
+  });
+}
+
+async function serveStatic(pathname, res) {
+  let file = pathname === '/' ? '/index.html' : pathname;
+  const abs = path.join(PUBLIC, path.normalize(file).replace(/^([.]{2}[\\/])+/, ''));
+  if (!abs.startsWith(PUBLIC)) return bad(res, 'Forbidden', 403);
+  try {
+    const info = await stat(abs);
+    if (info.isDirectory()) return bad(res, 'Not found', 404);
+    const buf = await readFile(abs);
+    send(res, 200, buf, MIME[path.extname(abs).toLowerCase()] || 'application/octet-stream');
+  } catch {
+    bad(res, 'Not found', 404);
+  }
+}
+
+function notePayload(id) {
+  const n = db.getNote(id);
+  if (!n) return null;
+  return {
+    ...n,
+    related: search.relatedNotes(n.id, 8),
+  };
+}
+
+async function handle(req, res, url) {
+  const route = url.pathname;
+  const method = req.method;
+
+  if (method === 'OPTIONS') return send(res, 204, '');
+
+  // The bookmarklet lands on a page route, so it has to be handled before static files.
+  const cfg = loadConfig();
+  if (route === '/bookmarklet' && method === 'GET') {
+    const d = decodeURIComponent(url.searchParams.get('d') || '');
+    const html = `<!doctype html><meta charset="utf-8"><title>Save to Info Hoarder</title>
+<body style="font:14px system-ui;background:#111;color:#eee;padding:24px">
+<p>Saving this page to Info Hoarder…</p>
+<script>fetch('/api/capture',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({input:${JSON.stringify(d).replace(/</g, '\\u003c')}})}).then(function(){location.replace('http://localhost:${cfg.port}/?saved=1')}).catch(function(){document.body.innerHTML='<p style="color:#f66">Save failed. Is Info Hoarder running?</p>'})</script>
+</body>`;
+    return send(res, 200, html, 'text/html; charset=utf-8');
+  }
+
+  if (!route.startsWith('/api/')) return serveStatic(route, res);
+
+  // ---- capture -------------------------------------------------------------
+  if (route === '/api/capture' && method === 'POST') {
+    const body = await readBody(req);
+    const input = body.input ?? body.text ?? body.url ?? body.q;
+    try {
+      const out = capture.capture({ input, provider: body.provider, hint: body.hint });
+      return ok(res, {
+        ...out,
+        notes: out.ids.map((id) => db.getNote(id)),
+        deduped: out.deduped.map((n) => ({ id: n.id, title: n.title, source_url: n.source_url, saved_count: n.saved_count })),
+      });
+    } catch (e) { return bad(res, e.message); }
+  }
+
+  if (route === '/api/queue' && method === 'GET') {
+    return ok(res, { ...capture.queueStats(), pending: db.findPending() });
+  }
+
+  if (route === '/api/stats' && method === 'GET') {
+    return ok(res, { ...db.stats(), queue: capture.queueStats(), settings: publicSettings() });
+  }
+
+  // ---- search --------------------------------------------------------------
+  if ((route === '/api/search' || route === '/api/notes') && method === 'GET') {
+    const p = url.searchParams;
+    return ok(res, search.searchNotes({
+      q: p.get('q') || '',
+      tag: p.getAll('tag'),
+      category: p.getAll('category'),
+      kind: p.getAll('kind'),
+      limit: p.get('limit'),
+      offset: p.get('offset'),
+      sort: p.get('sort') || (p.get('q') ? 'relevance' : 'newest'),
+    }));
+  }
+
+  if (route === '/api/tags' && method === 'GET') {
+    const q = url.searchParams.get('q');
+    return ok(res, q ? db.searchTagsLike(q) : db.listTags(Number(url.searchParams.get('limit')) || 300));
+  }
+
+  if (route === '/api/categories' && method === 'GET') return ok(res, db.listCategories());
+
+  // ---- single note ---------------------------------------------------------
+  const m = route.match(/^\/api\/notes\/(\d+)(\/.*)?$/);
+  if (m) {
+    const id = Number(m[1]);
+    const sub = m[2] || '';
+    try {
+      if (sub === '' && method === 'GET') {
+        const n = notePayload(id);
+        return n ? ok(res, n) : bad(res, 'No such note.', 404);
+      }
+      if (sub === '/related' && method === 'GET') return ok(res, search.relatedNotes(id));
+      if (sub === '/reprocess' && method === 'POST') {
+        const body = await readBody(req);
+        const provider = body?.provider && resolveProvider(body.provider).id === body.provider ? body.provider : null;
+        capture.reprocess(id, { provider });
+        return ok(res, db.getNote(id));
+      }
+      if (sub === '/pin' && method === 'POST') {
+        const n = db.getNote(id);
+        if (!n) return bad(res, 'No such note.', 404);
+        const body = await readBody(req);
+        const pinned = body.pinned === undefined ? !n.pinned : !!body.pinned;
+        db.updateNote(id, { pinned: pinned ? 1 : 0 });
+        return ok(res, db.getNote(id));
+      }
+      if (sub === '/tags' && method === 'POST') {
+        const body = await readBody(req);
+        const n = db.getNote(id);
+        if (!n) return bad(res, 'No such note.', 404);
+        const tags = dedupeTags([...n.tags, ...(body.add || [])].filter(Boolean), cfg.maxTags ?? 16);
+        db.setTags(id, tags);
+        return ok(res, db.getNote(id));
+      }
+      if (sub === '' && method === 'PATCH') {
+        const body = await readBody(req);
+        const n = db.getNote(id);
+        if (!n) return bad(res, 'No such note.', 404);
+        const patch = {};
+        for (const k of ['title', 'summary', 'body', 'category', 'source_url', 'pinned']) {
+          if (body[k] !== undefined) patch[k] = k === 'pinned' ? !!body[k] : String(body[k]);
+        }
+        if (body.key_points !== undefined) patch.key_points = Array.isArray(body.key_points) ? body.key_points : [];
+        if (body.category !== undefined) patch.category = dedupeTags([body.category], 1)[0] || 'reference';
+        if (body.body !== undefined) patch.word_count = wordCount(body.body);
+        const updated = db.updateNote(id, patch);
+        if (body.tags !== undefined) db.setTags(id, Array.isArray(body.tags) ? body.tags : []);
+        return ok(res, db.getNote(updated.id));
+      }
+      if (sub === '' && method === 'DELETE') {
+        return ok(res, { deleted: db.deleteNote(id) });
+      }
+    } catch (e) { return bad(res, e.message); }
+    return bad(res, 'Unsupported operation', 400);
+  }
+
+  // ---- providers / settings ------------------------------------------------
+  if (route === '/api/providers' && method === 'GET') return ok(res, publicProviders());
+
+  if (route === '/api/models' && method === 'GET') {
+    try { return ok(res, { models: await listModels(url.searchParams.get('provider') || cfg.defaultProvider) }); }
+    catch (e) { return bad(res, e.message, 502); }
+  }
+
+  if (route === '/api/providers/test' && method === 'POST') {
+    const body = await readBody(req);
+    try { return ok(res, await ping(body.provider || cfg.defaultProvider)); }
+    catch (e) { return bad(res, e.message, 502); }
+  }
+
+  if (route === '/api/settings' && method === 'GET') return ok(res, publicSettings());
+
+  if (route === '/api/settings' && method === 'POST') {
+    const body = await readBody(req);
+    const patch = {};
+    for (const k of ['defaultProvider', 'temperature', 'maxTags', 'maxContentChars', 'maxParallel', 'port']) {
+      if (body[k] !== undefined) patch[k] = body[k];
+    }
+    if (Array.isArray(body.providers)) {
+      patch.providers = body.providers.map((p) => ({
+        id: String(p.id), label: String(p.label || p.id), baseUrl: String(p.baseUrl || ''),
+        apiKey: p.apiKey === undefined ? '' : String(p.apiKey), apiKeyEnv: p.apiKeyEnv === undefined ? '' : String(p.apiKeyEnv),
+        model: String(p.model || ''), jsonMode: !!p.jsonMode,
+      }));
+      // Merge with existing keys when the UI sends empty ones.
+      const existing = loadConfig().providers || [];
+      patch.providers = patch.providers.map((p) => {
+        const old = existing.find((x) => x.id === p.id);
+        if (old) { if (!p.apiKey) p.apiKey = old.apiKey; if (!p.apiKeyEnv) p.apiKeyEnv = old.apiKeyEnv; }
+        return p;
+      });
+    }
+    saveLocal(patch);
+    return ok(res, { settings: publicSettings(), providers: publicProviders() });
+  }
+
+  // ---- import / export -----------------------------------------------------
+  if (route === '/api/export' && method === 'GET') {
+    const notes = db.allNotesForExport();
+    res.writeHead(200, {
+      'content-type': 'application/json; charset=utf-8',
+      'content-disposition': `attachment; filename="info-hoarder-${new Date().toISOString().slice(0, 10)}.json"`,
+    });
+    return res.end(JSON.stringify({ app: 'info-hoarder', version: 1, exported_at: nowIso(), notes }, null, 2));
+  }
+
+  if (route === '/api/import' && method === 'POST') {
+    const body = await readBody(req);
+    const list = Array.isArray(body) ? body : body.notes;
+    if (!Array.isArray(list)) return bad(res, 'Expected { notes: [...] }.');
+    let added = 0, skipped = 0;
+    for (const n of list) {
+      const body = String(n.body || n.summary || '');
+      const hash = n.content_hash || (n.source_url ? urlKey(n.source_url) : (body ? textHash(body) : null));
+      if (hash && db.findByHash(hash)) { skipped++; continue; }
+      const id = db.createNote({
+        kind: n.kind === 'url' ? 'url' : 'note',
+        body,
+        raw_input: n.raw_input || body,
+        source_url: n.source_url || null,
+        source_host: n.source_host || '',
+        source_title: n.source_title || '',
+        site_name: n.site_name || '',
+        content_hash: hash,
+        provider: n.provider || cfg.defaultProvider,
+        status: 'ready',
+      });
+      db.updateNote(id, {
+        title: n.title || 'Untitled', summary: n.summary || '', category: n.category || 'reference',
+        key_points: n.key_points || [], model: n.model || '', pinned: !!n.pinned,
+      });
+      db.setTags(id, n.tags || []);
+      added++;
+    }
+    return ok(res, { added, skipped });
+  }
+
+  if (route === '/api/bookmarklet' && method === 'GET') {
+    const port = cfg.port;
+    const code = `javascript:(function(){var u=location.href,t=document.title,s=document.getSelection().toString();var d=encodeURIComponent(t+'\\n'+u+(s?'\\n\\n'+s:''));location.href='http://localhost:${port}/bookmarklet?d='+d;})()`;
+    return ok(res, { code, href: `http://localhost:${port}/bookmarklet` });
+  }
+
+  return bad(res, 'No such API route', 404);
+}
+
+const handler = (req, res) => {
+  const url = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
+  handle(req, res, url).catch((e) => {
+    console.error('[server]', e);
+    if (!res.headersSent) bad(res, e.message, 500);
+  });
+};
+
+const port = Number(process.argv.find((a, i) => process.argv[i - 1] === '--port') || process.env.PORT || loadConfig().port || 8787);
+
+db.init(path.resolve(ROOT, loadConfig().db || 'data/notes.db'));
+const stale = db.requeueStale();
+for (const id of stale) capture.enqueue(id);
+
+createServer(handler).listen(port, '127.0.0.1', () => {
+  const cfg = loadConfig();
+  const provider = resolveProvider(cfg.defaultProvider);
+  console.log('');
+  console.log('  Info Hoarder');
+  console.log(`  http://localhost:${port}`);
+  console.log(`  LLM: ${provider.label}  ${provider.baseUrl}${provider.model ? '  model=' + provider.model : ''}${provider.apiKey ? '  (key set)' : provider.apiKeyEnv ? `  (missing $${provider.apiKeyEnv})` : ''}`);
+  console.log(`  DB:  ${path.resolve(ROOT, cfg.db || 'data/notes.db')}`);
+  if (stale.length) console.log(`  Re-queued ${stale.length} note(s) left mid-capture.`);
+  console.log('');
+});

@@ -1,0 +1,608 @@
+// Info Hoarder UI. Vanilla JS, no build step.
+
+const $ = (sel, root = document) => root.querySelector(sel);
+const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+const state = {
+  q: '', tags: [], cats: [], kinds: [], sort: 'relevance',
+  items: [], total: 0, limit: 60,
+  providers: [], provider: '', settings: {},
+  tagCloud: [], catsList: [], stats: {},
+  openId: null, lastPending: '',
+};
+
+async function api(path, opts = {}) {
+  const res = await fetch(path, { headers: { 'content-type': 'application/json' }, ...opts });
+  const text = await res.text();
+  let data = null;
+  try { data = text ? JSON.parse(text) : null; } catch { data = { raw: text }; }
+  if (!res.ok) throw new Error(data?.error || `HTTP ${res.status}`);
+  return data;
+}
+
+function toast(msg, bad = false, ms = 3200) {
+  const el = $('#toast');
+  el.innerHTML = msg;
+  el.className = 'toast' + (bad ? ' bad' : '');
+  clearTimeout(toast._t);
+  toast._t = setTimeout(() => el.classList.add('hidden'), ms);
+}
+
+function timeAgo(iso) {
+  if (!iso) return '';
+  const t = new Date(iso).getTime();
+  const s = (Date.now() - t) / 1000;
+  if (s < 60) return 'just now';
+  if (s < 3600) return `${Math.floor(s / 60)}m ago`;
+  if (s < 86400) return `${Math.floor(s / 3600)}h ago`;
+  if (s < 86400 * 8) return `${Math.floor(s / 86400)}d ago`;
+  return new Date(t).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' });
+}
+
+// ---------------------------------------------------------------- capture
+
+async function save() {
+  const box = $('#input');
+  const input = box.value.trim();
+  if (!input) { box.focus(); return; }
+  const btn = $('#btn-save');
+  btn.disabled = true;
+  try {
+    const out = await api('/api/capture', { method: 'POST', body: JSON.stringify({ input, provider: state.provider }) });
+    box.value = '';
+    box.style.height = '';
+    const n = out.ids?.length || 0;
+    const dup = out.deduped?.length || 0;
+    if (n && dup) toast(`Saved ${n} new, ${dup} already in the vault.`);
+    else if (n) toast(out.queued ? `Saved ${n}. Filing with ${labelOf(state.provider)}…` : `Saved ${n}.`);
+    else if (dup) {
+      const d = out.deduped[0];
+      toast(`Already saved${d.saved_count > 1 ? ` (${d.saved_count}×)` : ''}: <b>${esc(d.title || d.source_url)}</b> · <a href="#${d.id}" data-open="${d.id}">open</a>`, false, 6000);
+    }
+    pollQueue(true);
+    loadList();
+  } catch (e) {
+    toast(esc(e.message), true, 8000);
+  } finally {
+    btn.disabled = false;
+    box.focus();
+  }
+}
+
+async function pasteClipboard() {
+  try {
+    const text = await navigator.clipboard.readText();
+    if (!text) return toast('Clipboard is empty.', true);
+    const box = $('#input');
+    box.value = box.value ? box.value + (box.value.endsWith('\n') ? '' : '\n') + text : text;
+    box.focus();
+    markUrl();
+  } catch {
+    toast('Clipboard access needs the page served over http://localhost and a click on the button.', true);
+  }
+}
+
+function markUrl() {
+  const v = $('#input').value;
+  $('#input').classList.toggle('has-url', /https?:\/\/|www\./i.test(v));
+}
+
+// ---------------------------------------------------------------- list
+
+function listQuery() {
+  const p = new URLSearchParams();
+  if (state.q) p.set('q', state.q);
+  state.tags.forEach((t) => p.append('tag', t));
+  state.cats.forEach((c) => p.append('category', c));
+  state.kinds.forEach((k) => p.append('kind', k));
+  p.set('sort', state.sort);
+  p.set('limit', state.limit);
+  return '/api/notes?' + p.toString();
+}
+
+async function loadList() {
+  try {
+    const out = await api(listQuery());
+    state.items = out.items;
+    state.total = out.total;
+    renderList();
+    loadTags();
+  } catch (e) {
+    $('#list').innerHTML = `<div class="empty">${esc(e.message)}</div>`;
+  }
+}
+
+function renderList() {
+  const list = $('#list');
+  renderChips();
+  if (!state.items.length) {
+    list.innerHTML = `<div class="empty">${state.q || state.tags.length || state.cats.length
+      ? 'Nothing matches. Try fewer words, or a looser tag.'
+      : 'Nothing saved yet. Paste a link or a thought above.'}</div>`;
+    return;
+  }
+  list.innerHTML = state.items.map(cardHtml).join('');
+}
+
+function markSafe(s) {
+  return esc(s).replace(/&lt;mark&gt;/g, '<mark>').replace(/&lt;\/mark&gt;/g, '</mark>');
+}
+
+function clip(s, n) {
+  s = String(s ?? '');
+  return s.length <= n ? s : s.slice(0, n - 1).trimEnd() + '…';
+}
+
+function cardHtml(n) {
+  const title = n.title || n.source_url || 'Untitled';
+  const bits = [];
+  if (n.kind === 'url' && n.source_host) bits.push(`<span class="src">${esc(n.source_host)}</span>`);
+  const tags = (n.tags || []).slice(0, 7).map((t) => `<span class="tag" data-tag="${esc(t)}">${esc(t)}</span>`).join('');
+  const status = n.status !== 'ready'
+    ? `<span class="badge ${n.status}">${n.status === 'processing' ? 'filing…' : 'needs a retry'}</span>` : '';
+  const preview = n.snippet ? markSafe(clip(n.snippet, 300)) : esc(clip(n.summary || '', 260));
+  return `<article class="card${n.pinned ? ' pinned' : ''}" data-id="${n.id}">
+    <div class="card-top">
+      <div class="card-title">${esc(title)} ${bits.join(' ')}</div>
+      ${n.category ? `<span class="badge">${esc(n.category)}</span>` : ''}
+      ${status}
+      ${n.kind === 'url' ? '<span class="badge url">link</span>' : '<span class="badge note">note</span>'}
+    </div>
+    ${preview ? `<div class="card-summary">${preview}</div>` : ''}
+    ${tags ? `<div class="card-tags">${tags}</div>` : ''}
+    <div class="card-meta">
+      ${n.pinned ? '<span class="pin">pinned</span>' : ''}
+      <span>${timeAgo(n.created_at)}</span>
+      ${n.saved_count > 1 ? `<span>saved ${n.saved_count}×</span>` : ''}
+      ${n.word_count ? `<span>${n.word_count} words filed</span>` : ''}
+      ${n.source_url ? `<a href="${esc(n.source_url)}" target="_blank" rel="noopener" data-stop>source</a>` : ''}
+    </div>
+  </article>`;
+}
+
+function renderChips() {
+  const el = $('#chips');
+  const chips = [
+    ...state.tags.map((t) => `<span class="chip">#${esc(t)}<button data-x="tag" data-v="${esc(t)}">×</button></span>`),
+    ...state.cats.map((c) => `<span class="chip cat">${esc(c)}<button data-x="cat" data-v="${esc(c)}">×</button></span>`),
+    ...state.kinds.map((k) => `<span class="chip kind">is:${k}<button data-x="kind" data-v="${esc(k)}">×</button></span>`),
+  ];
+  el.innerHTML = chips.join('') + (chips.length ? `<button class="tag" data-clear>clear all</button>` : '');
+}
+
+async function loadTags() {
+  const [tags, cats, stats] = await Promise.all([
+    api('/api/tags?limit=220'), api('/api/categories'), api('/api/stats'),
+  ]);
+  state.tagCloud = tags;
+  state.catsList = cats;
+  state.stats = stats;
+  renderRails();
+}
+
+function renderRails() {
+  const filter = $('#tagfilter').value.toLowerCase();
+  const on = new Set(state.tags);
+  $('#taglist').innerHTML = state.tagCloud
+    .filter((t) => !filter || t.name.includes(filter))
+    .slice(0, 120)
+    .map((t) => `<span class="tag${on.has(t.name) ? ' on' : ''}" data-tag="${esc(t.name)}">#${esc(t.name)}<span class="n">${t.count}</span></span>`)
+    .join('') || '<span class="hint">no tags yet</span>';
+
+  const onCat = new Set(state.cats);
+  $('#catlist').innerHTML = state.catsList
+    .map((c) => `<span class="tag${onCat.has(c.name) ? ' on' : ''}" data-cat="${esc(c.name)}">${esc(c.name)}<span class="n">${c.count}</span></span>`)
+    .join('') || '<span class="hint">no categories yet</span>';
+
+  const s = state.stats;
+  $('#stats').innerHTML = `${s.notes} notes · ${s.urls} links · ${s.tags} tags`
+    + (s.pending ? ` · ${s.pending} filing` : '') + (s.failed ? ` · ${s.failed} failed` : '');
+}
+
+// ---------------------------------------------------------------- detail
+
+async function openDetail(id) {
+  try {
+    const n = await api(`/api/notes/${id}`);
+    state.openId = n.id;
+    $('#detail').innerHTML = detailHtml(n);
+    $('#detail').classList.remove('hidden');
+    $('#detail').scrollTop = 0;
+  } catch (e) { toast(esc(e.message), true); }
+}
+
+function detailHtml(n) {
+  const src = n.source_url
+    ? `<a href="${esc(n.source_url)}" target="_blank" rel="noopener">${esc(n.source_title || n.source_url)}</a>
+       ${n.site_name ? `<span class="hint"> · ${esc(n.site_name)}</span>` : ''}`
+    : '<span class="hint">no link</span>';
+  const points = (n.key_points || []).length
+    ? `<ul class="d-points">${n.key_points.map((k) => `<li>${esc(k)}</li>`).join('')}</ul>`
+    : '<span class="hint">none</span>';
+  const tags = (n.tags || []).map((t) => `<span class="tag on">#${esc(t)}<button data-rmtag="${esc(t)}" data-note="${n.id}" style="border:none;background:none;color:#8fd6ab;cursor:pointer;padding:0 0 0 5px">×</button></span>`).join(' ');
+  const related = (n.related || []).map((r) =>
+    `<span class="tag" data-open="${r.id}">${esc(r.title || 'Untitled')}<span class="n">${r.shared} shared</span></span>`).join(' ')
+    || '<span class="hint">nothing yet</span>';
+
+  return `<div>
+    <button class="ghost close" data-close>Close ✕</button>
+    <h2>${esc(n.title || 'Untitled')}</h2>
+    <div class="card-meta">
+      <span class="badge ${n.kind}">${n.kind === 'url' ? 'link' : 'note'}</span>
+      ${n.category ? `<span class="badge">${esc(n.category)}</span>` : ''}
+      <span>${timeAgo(n.created_at)}</span>
+      ${n.saved_count > 1 ? `<span>saved ${n.saved_count}×</span>` : ''}
+      ${n.model ? `<span>${esc(n.model)}</span>` : ''}
+    </div>
+
+    ${n.error ? `<div class="d-section"><span class="badge failed">LLM problem</span> <span class="hint">${esc(n.error)}</span></div>` : ''}
+    ${n.note ? `<div class="d-section hint">${esc(n.note)}</div>` : ''}
+
+    <div class="d-section"><div class="d-label">Source</div><div class="d-src">${src}</div></div>
+
+    ${n.raw_input && n.raw_input !== n.body ? `<div class="d-section">
+      <div class="d-label">Raw input (as pasted)</div>
+      <details><summary class="hint">show / hide</summary><div class="d-body">${esc((n.raw_input || '').slice(0, 20000))}</div></details>
+    </div>` : ''}
+
+    <div class="d-section">
+      <div class="d-label">Summary</div>
+      <textarea class="line" data-field="summary" rows="4">${esc(n.summary || '')}</textarea>
+    </div>
+
+    <div class="d-section">
+      <div class="d-label">Key points</div>
+      ${points}
+    </div>
+
+    <div class="d-section">
+      <div class="d-label">Title &amp; category</div>
+      <div class="grid2">
+        <input class="line" data-field="title" value="${esc(n.title || '')}">
+        <input class="line" data-field="category" value="${esc(n.category || '')}" placeholder="category">
+      </div>
+    </div>
+
+    <div class="d-section">
+      <div class="d-label">Tags</div>
+      <div class="card-tags">${tags || '<span class="hint">none</span>'}</div>
+      <div class="spread">
+        <input class="line" id="addtags" placeholder="add tags, comma separated" style="flex:1">
+        <button class="ghost" data-addtags data-note="${n.id}">Add</button>
+      </div>
+    </div>
+
+    <div class="d-section">
+      <div class="d-label">${n.raw_input === n.body ? 'Raw text' : 'Filed text'} (${n.word_count} words)</div>
+      <details><summary class="hint">show / hide</summary><div class="d-body">${esc((n.body || '').slice(0, 20000))}</div></details>
+    </div>
+
+    <div class="d-section">
+      <div class="d-label">Related by tags</div>
+      <div class="card-tags">${related}</div>
+    </div>
+
+    <div class="d-actions">
+      <button class="ghost" data-pin="${n.id}">${n.pinned ? 'Unpin' : 'Pin'}</button>
+      <button class="ghost" data-reprocess="${n.id}">Re-file with LLM</button>
+      <button class="ghost" data-copy="${esc(n.source_url || '')}">Copy link</button>
+      <button class="ghost" data-save="${n.id}">Edit</button>
+      <span class="grow"></span>
+      <button class="danger" data-del="${n.id}">Delete</button>
+    </div>
+  </div>`;
+}
+
+function closeDetail() {
+  $('#detail').classList.add('hidden');
+  $('#detail').innerHTML = '';
+  state.openId = null;
+}
+
+// ---------------------------------------------------------------- queue
+
+let pollTimer = null;
+async function pollQueue(force = false) {
+  try {
+    const out = await api('/api/queue');
+    const pending = out.pending || [];
+    const key = pending.map((p) => `${p.id}:${p.status}`).join(',');
+    const q = $('#queue');
+    if (pending.length) {
+      q.classList.remove('hidden');
+      q.textContent = `${pending.length} filing (${pending.filter((p) => p.status === 'failed').length} need a retry)`;
+    } else {
+      q.classList.add('hidden');
+    }
+    if (force || (state.lastPending && key !== state.lastPending)) {
+      loadList();
+      if (state.openId) openDetail(state.openId);
+    }
+    state.lastPending = key;
+  } catch { /* app restarting */ }
+}
+
+// ---------------------------------------------------------------- settings
+
+async function openSettings() {
+  const [providers, settings] = await Promise.all([api('/api/providers'), api('/api/settings')]);
+  state.providers = providers;
+  state.settings = settings;
+  $('#modal').innerHTML = settingsHtml(providers, settings);
+  $('#modal').classList.remove('hidden');
+}
+
+function settingsHtml(providers, settings) {
+  const rows = providers.map((p, i) => `
+    <div class="pv" data-pv="${i}">
+      <div class="pv-head">
+        <span class="name">${esc(p.label)}</span>
+        <span class="badge ${p.hasKey ? '' : 'processing'}">${p.hasKey ? 'key ok' : (p.apiKeyEnv ? `needs $${esc(p.apiKeyEnv)}` : 'no key')}</span>
+        <label class="def hint"><input type="radio" name="defprov" value="${esc(p.id)}" ${p.id === settings.defaultProvider ? 'checked' : ''}> default</label>
+      </div>
+      <div class="grid2">
+        <input class="line" data-p="label" value="${esc(p.label)}" placeholder="label">
+        <input class="line" data-p="baseUrl" value="${esc(p.baseUrl)}" placeholder="http://localhost:1234/v1">
+        <input class="line" data-p="model" value="${esc(p.model)}" placeholder="model id (blank = server default)" list="models-${esc(p.id)}">
+        <datalist id="models-${esc(p.id)}"></datalist>
+        <input class="line" data-p="apiKey" value="${esc(p.apiKey || '')}" placeholder="API key (blank = keep current)">
+        <input class="line" data-p="apiKeyEnv" value="${esc(p.apiKeyEnv || '')}" placeholder="env var holding the key">
+      </div>
+      <div class="spread">
+        <label class="hint"><input type="checkbox" data-p="jsonMode" ${p.jsonMode ? 'checked' : ''}> strict JSON mode</label>
+        <span class="grow"></span>
+        <button class="ghost" data-models="${esc(p.id)}">Load models</button>
+        <button class="ghost" data-test="${esc(p.id)}">Test</button>
+        <span class="hint" data-out="${esc(p.id)}"></span>
+      </div>
+    </div>`).join('');
+
+  return `<div class="sheet">
+    <h2>Settings</h2>
+    <p class="lead">Providers are OpenAI-compatible endpoints. The app talks to one of them per capture. Keys saved here go to <span class="mono">config.local.json</span> (git-ignored); you can also use an environment variable.</p>
+
+    <div class="row"><label>Default provider</label><b>${esc(settings.defaultProvider)}</b></div>
+    <div class="row"><label>Temperature</label><input class="line" id="s-temp" type="number" step="0.05" min="0" max="1.5" value="${settings.temperature}"></div>
+    <div class="row"><label>Max tags</label><input class="line" id="s-maxtags" type="number" min="3" max="20" value="${settings.maxTags}"></div>
+    <div class="row"><label>Max page chars</label><input class="line" id="s-maxchars" type="number" min="2000" max="60000" step="1000" value="${settings.maxContentChars}"></div>
+    <div class="row"><label>Parallel jobs</label><input class="line" id="s-parallel" type="number" min="1" max="4" value="${settings.maxParallel}"></div>
+
+    ${rows}
+
+    <div class="d-section">
+      <div class="d-label">Bookmarklet</div>
+      <p class="hint">Copy this, then create a bookmark and paste it as the address. Drag it to your bookmarks bar for one-click saving of any page (with your selected text, if any).</p>
+      <textarea class="line mono" id="bm-code" rows="3" readonly spellcheck="false">javascript:(function(){var u=location.href,t=document.title,s=document.getSelection().toString();var d=encodeURIComponent(t+'\\n'+u+(s?'\\n\\n'+s:''));location.href='http://localhost:${settings.port}/bookmarklet?d='+d;})()</textarea>
+      <div class="spread"><button class="ghost" data-copy-bm>Copy bookmarklet</button><span class="hint">Chrome treats http://localhost as secure, so this works from https pages too.</span></div>
+    </div>
+
+    <div class="d-section">
+      <div class="d-label">Vault</div>
+      <div class="spread">
+        <a class="ghost btn" href="/api/export">Export all as JSON</a>
+        <label class="ghost btn" style="cursor:pointer">Import JSON<input type="file" id="import-file" accept=".json" style="display:none"></label>
+        <span class="grow"></span>
+        <button class="primary" data-save-settings>Save settings</button>
+        <button class="ghost" data-close>Close</button>
+      </div>
+    </div>
+  </div>`;
+}
+
+function collectProviders() {
+  return $$('#modal .pv').map((el) => ({
+    id: state.providers[Number(el.dataset.pv)].id,
+    label: el.querySelector('[data-p=label]').value.trim(),
+    baseUrl: el.querySelector('[data-p=baseUrl]').value.trim(),
+    model: el.querySelector('[data-p=model]').value.trim(),
+    apiKey: el.querySelector('[data-p=apiKey]').value.trim(),
+    apiKeyEnv: el.querySelector('[data-p=apiKeyEnv]').value.trim(),
+    jsonMode: el.querySelector('[data-p=jsonMode]').checked,
+  }));
+}
+
+async function saveSettings() {
+  const defRadio = $('#modal input[name=defprov]:checked');
+  const body = {
+    defaultProvider: defRadio ? defRadio.value : state.settings.defaultProvider,
+    temperature: Number($('#s-temp').value),
+    maxTags: Number($('#s-maxtags').value),
+    maxContentChars: Number($('#s-maxchars').value),
+    maxParallel: Number($('#s-parallel').value),
+    providers: collectProviders(),
+  };
+  try {
+    const out = await api('/api/settings', { method: 'POST', body: JSON.stringify(body) });
+    state.providers = out.providers;
+    state.settings = out.settings;
+    await loadProviders();
+    toast('Settings saved.');
+    $('#modal').classList.add('hidden');
+  } catch (e) { toast(esc(e.message), true, 7000); }
+}
+
+async function loadProviders() {
+  state.providers = await api('/api/providers');
+  const sel = $('#provider');
+  sel.innerHTML = state.providers.map((p) => `<option value="${esc(p.id)}"${p.id === state.settings.defaultProvider ? ' selected' : ''}>${esc(p.label)}</option>`).join('');
+  if (!state.provider) state.provider = state.settings.defaultProvider;
+  sel.value = state.provider;
+}
+
+function labelOf(id) {
+  return state.providers.find((p) => p.id === id)?.label || id;
+}
+
+// ---------------------------------------------------------------- events
+
+function toggleFilter(kind, value) {
+  const bucket = kind === 'tag' ? state.tags : kind === 'cat' ? state.cats : state.kinds;
+  const i = bucket.indexOf(value);
+  if (i >= 0) bucket.splice(i, 1); else bucket.push(value);
+  state.sort = 'relevance';
+  $('#sort').value = state.sort;
+  loadList();
+}
+
+function debounce(fn, ms) {
+  let t;
+  return (...a) => { clearTimeout(t); t = setTimeout(() => fn(...a), ms); };
+}
+
+document.addEventListener('click', async (e) => {
+  const t = e.target.closest('[data-id],[data-tag],[data-cat],[data-open],[data-close],[data-x],[data-clear],[data-del],[data-pin],[data-reprocess],[data-copy],[data-copy-bm],[data-save],[data-addtags],[data-rmtag],[data-test],[data-models],[data-save-settings],[data-stop]');
+  if (!t) return;
+
+  if ('stop' in t.dataset) return; // source links inside a card: let the browser open them
+
+  if (t.dataset.tag) { e.stopPropagation(); return toggleFilter('tag', t.dataset.tag); }
+  if (t.dataset.cat) { e.stopPropagation(); return toggleFilter('cat', t.dataset.cat); }
+  if (t.dataset.open) { e.preventDefault(); return openDetail(t.dataset.open); }
+  if (t.dataset.id) { e.stopPropagation(); return openDetail(t.dataset.id); }
+  if ('clear' in t.dataset) { state.tags = []; state.cats = []; state.kinds = []; return loadList(); }
+  if (t.dataset.x) { return toggleFilter(t.dataset.x, t.dataset.v); }
+  if ('close' in t.dataset) { $('#modal').classList.add('hidden'); return closeDetail(); }
+
+  if (t.dataset.del) {
+    if (!confirm('Delete this note for good?')) return;
+    await api(`/api/notes/${t.dataset.del}`, { method: 'DELETE' });
+    closeDetail();
+    toast('Deleted.');
+    return loadList();
+  }
+  if (t.dataset.pin) { await api(`/api/notes/${t.dataset.pin}/pin`, { method: 'POST', body: '{}' }); openDetail(t.dataset.pin); return loadList(); }
+  if (t.dataset.reprocess) {
+    await api(`/api/notes/${t.dataset.reprocess}/reprocess`, { method: 'POST', body: JSON.stringify({ provider: state.provider }) });
+    toast(`Re-filing with ${esc(labelOf(state.provider))}…`);
+    pollQueue(true);
+    return;
+  }
+  if ('copyBm' in t.dataset) {
+    const code = $('#bm-code').value;
+    await navigator.clipboard.writeText(code).catch(() => {});
+    return toast('Bookmarklet copied. Create a bookmark and paste it as the address.');
+  }
+  if ('copy' in t.dataset) {
+    if (!t.dataset.copy) return toast('This note has no link to copy.', true);
+    await navigator.clipboard.writeText(t.dataset.copy).catch(() => {});
+    return toast('Link copied.');
+  }
+  if ('addtags' in t.dataset) {
+    const add = $('#addtags').value.split(/[,\s]+/).filter(Boolean);
+    if (!add.length) return;
+    await api(`/api/notes/${t.dataset.note}/tags`, { method: 'POST', body: JSON.stringify({ add }) });
+    $('#addtags').value = '';
+    openDetail(t.dataset.note);
+    return loadList();
+  }
+  if (t.dataset.rmtag) {
+    const note = await api(`/api/notes/${t.dataset.note}`);
+    const tags = note.tags.filter((x) => x !== t.dataset.rmtag);
+    await api(`/api/notes/${t.dataset.note}`, { method: 'PATCH', body: JSON.stringify({ tags }) });
+    openDetail(t.dataset.note);
+    return loadList();
+  }
+  if (t.dataset.save) {
+    const id = t.dataset.save;
+    const body = {
+      title: $('[data-field=title]')?.value,
+      summary: $('[data-field=summary]')?.value,
+      category: $('[data-field=category]')?.value,
+    };
+    await api(`/api/notes/${id}`, { method: 'PATCH', body: JSON.stringify(body) });
+    toast('Saved edits.');
+    openDetail(id);
+    return loadList();
+  }
+  if (t.dataset.test) {
+    const out = $(`[data-out="${t.dataset.test}"]`);
+    out.textContent = 'testing…';
+    try {
+      const r = await api('/api/providers/test', { method: 'POST', body: JSON.stringify({ provider: t.dataset.test }) });
+      out.textContent = `OK · ${r.ms}ms · ${r.model || 'default model'}`;
+    } catch (e2) { out.textContent = e2.message; }
+    return;
+  }
+  if (t.dataset.models) {
+    const out = $(`[data-out="${t.dataset.models}"]`);
+    out.textContent = 'loading models…';
+    try {
+      const r = await api('/api/models?provider=' + encodeURIComponent(t.dataset.models));
+      const dl = $(`#models-${t.dataset.models}`);
+      dl.innerHTML = r.models.map((m) => `<option value="${esc(m)}">`).join('');
+      out.textContent = `${r.models.length} loaded model(s)`;
+    } catch (e2) { out.textContent = e2.message; }
+    return;
+  }
+  if ('saveSettings' in t.dataset) return saveSettings();
+});
+
+$('#btn-save').addEventListener('click', save);
+$('#btn-clip').addEventListener('click', pasteClipboard);
+$('#btn-settings').addEventListener('click', openSettings);
+$('#provider').addEventListener('change', (e) => { state.provider = e.target.value; });
+$('#sort').addEventListener('change', (e) => { state.sort = e.target.value; loadList(); });
+$('#tagfilter').addEventListener('input', renderRails);
+$('#input').addEventListener('input', debounce(markUrl, 120));
+$('#input').addEventListener('keydown', (e) => {
+  if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); save(); }
+});
+$('#search').addEventListener('input', debounce((e) => { state.q = e.target.value.trim(); loadList(); }, 220));
+$('#search').addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.target.value = ''; state.q = ''; loadList(); } });
+
+$('#modal').addEventListener('click', (e) => { if (e.target.id === 'modal') $('#modal').classList.add('hidden'); });
+
+document.addEventListener('change', async (e) => {
+  if (e.target.id === 'import-file' && e.target.files[0]) {
+    const text = await e.target.files[0].text();
+    try {
+      const out = await api('/api/import', { method: 'POST', body: JSON.stringify(JSON.parse(text)) });
+      toast(`Imported ${out.added} note(s), skipped ${out.skipped} duplicate(s).`);
+      loadList();
+    } catch (err) { toast('Import failed: ' + esc(err.message), true, 7000); }
+  }
+});
+
+document.addEventListener('keydown', (e) => {
+  const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName);
+  if (e.key === 'Escape') { closeDetail(); $('#modal').classList.add('hidden'); return; }
+  if (typing) return;
+  if (e.key === 'i') { e.preventDefault(); $('#input').focus(); }
+  if (e.key === '/') { e.preventDefault(); $('#search').focus(); }
+  if (e.key === 'p') { e.preventDefault(); pasteClipboard(); }
+});
+
+// Editing in the detail panel saves as soon as you leave the field.
+document.addEventListener('change', async (e) => {
+  if (!e.target.matches('[data-field]') || !state.openId) return;
+  const body = {
+    title: $('[data-field=title]')?.value,
+    summary: $('[data-field=summary]')?.value,
+    category: $('[data-field=category]')?.value,
+  };
+  try {
+    await api(`/api/notes/${state.openId}`, { method: 'PATCH', body: JSON.stringify(body) });
+    toast('Saved edits.');
+    loadList();
+  } catch (err) { toast(esc(err.message), true); }
+});
+
+// ---------------------------------------------------------------- boot
+
+async function boot() {
+  state.settings = await api('/api/settings');
+  state.provider = state.settings.defaultProvider;
+  await loadProviders();
+  await loadList();
+  loadTags();
+  pollQueue(true);
+  pollTimer = setInterval(pollQueue, 2500);
+  if (location.search.includes('saved=1')) toast('Saved from the bookmarklet. Filing…');
+  const hash = location.hash.match(/^#(\d+)$/);
+  if (hash) openDetail(hash[1]);
+}
+
+boot().catch((e) => {
+  document.body.insertAdjacentHTML('afterbegin', `<div style="padding:16px;color:#ffb3b3">Cannot start: ${esc(e.message)}</div>`);
+});

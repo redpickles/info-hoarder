@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Info Hoarder</title>
+<link rel="stylesheet" href="/style.css">
+<link rel="icon" href="/favicon.svg">
+</head>
+<body>
+
+<header class="top">
+  <div class="brand">Info&nbsp;Hoarder</div>
+  <div class="top-right">
+    <label class="provider-pick" title="Which model files the next note">
+      <span>Model</span>
+      <select id="provider"></select>
+    </label>
+    <button id="btn-settings" class="ghost">Settings</button>
+  </div>
+</header>
+
+<section class="capture">
+  <textarea id="input" rows="3" spellcheck="false"
+    placeholder="Paste a URL, or type anything you want to remember. A link gets read and summarized; anything else becomes a tagged note."></textarea>
+  <div class="capture-bar">
+    <span id="queue" class="queue hidden"></span>
+    <span class="kbd-hints">
+      <kbd>i</kbd> capture <kbd>/</kbd> search <kbd>p</kbd> clipboard <kbd>Ctrl</kbd>+<kbd>Enter</kbd> save
+    </span>
+    <button id="btn-clip" class="ghost" title="Pull the clipboard into the box">Clipboard</button>
+    <button id="btn-save" class="primary" title="Save (Ctrl+Enter)">Save</button>
+  </div>
+</section>
+
+<section class="filters">
+  <input id="search" spellcheck="false"
+    placeholder='Search:  postgres sizing   #tag   cat:engineering   is:url   -word'>
+  <select id="sort" title="Sort order">
+    <option value="relevance">Best match</option>
+    <option value="newest">Newest</option>
+    <option value="oldest">Oldest</option>
+    <option value="saved">Most saved</option>
+    <option value="title">Title</option>
+  </select>
+  <div id="chips" class="chips"></div>
+</section>
+
+<main>
+  <aside class="tagrail">
+    <div class="rail-head">
+      <span>Tags</span>
+      <input id="tagfilter" placeholder="filter tags…">
+    </div>
+    <div id="taglist" class="taglist"></div>
+    <div class="rail-head"><span>Categories</span></div>
+    <div id="catlist" class="taglist"></div>
+    <div class="rail-foot" id="stats"></div>
+  </aside>
+  <section id="list" class="list"></section>
+</main>
+
+<div id="detail" class="detail hidden"></div>
+<div id="modal" class="modal hidden"></div>
+<div id="toast" class="toast hidden"></div>
+
+<script src="/app.js"></script>
+</body>
+</html>

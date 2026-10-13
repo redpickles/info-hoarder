@@ -1,0 +1,38 @@
+{
+  "port": 8787,
+  "db": "data/notes.db",
+  "defaultProvider": "lmstudio",
+  "temperature": 0.2,
+  "maxParallel": 1,
+  "maxContentChars": 14000,
+  "maxTags": 16,
+  "providers": [
+    {
+      "id": "lmstudio",
+      "label": "LM Studio (local)",
+      "baseUrl": "http://localhost:1234/v1",
+      "apiKey": "",
+      "apiKeyEnv": "",
+      "model": "",
+      "jsonMode": false
+    },
+    {
+      "id": "unsloth",
+      "label": "Unsloth Studio (local)",
+      "baseUrl": "http://localhost:8888/v1",
+      "apiKey": "",
+      "apiKeyEnv": "UNSLOTH_API_KEY",
+      "model": "",
+      "jsonMode": false
+    },
+    {
+      "id": "unsloth-cloud",
+      "label": "Unsloth API (cloud)",
+      "baseUrl": "https://api.unsloth.ai/v1",
+      "apiKey": "",
+      "apiKeyEnv": "UNSLOTH_API_KEY",
+      "model": "qwen3-235b-a22b",
+      "jsonMode": true
+    }
+  ]
+}

@@ -1,0 +1,14 @@
+{
+  "name": "info-hoarder",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Paste a URL or a thought. An LLM titles, tags, categorizes and stores it for keyword retrieval later.",
+  "engines": {
+    "node": ">=22.5.0"
+  },
+  "scripts": {
+    "start": "node server.js",
+    "save": "node cli.js"
+  }
+}

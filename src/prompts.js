@@ -1,0 +1,58 @@
+// Prompt templates. Every one of them demands a strict JSON object, because the
+// whole app depends on parsing the model's answer reliably.
+
+export const CATEGORIES = [
+  'engineering', 'research', 'product', 'design', 'data', 'tools',
+  'learning', 'business', 'finance', 'news', 'writing', 'ideas',
+  'reference', 'personal',
+];
+
+const SCHEMA = `{
+  "title": string,          // <= 80 chars, a headline you compose yourself (see rules)
+  "category": string,       // one short lowercase word, e.g. ${CATEGORIES.slice(0, 8).join(', ')}; invent a new one only if none fit
+  "tags": string[],         // 8-15 lowercase hyphenated keywords, 1-3 words each
+  "summary": string,        // 4-10 sentences, up to ~1200 chars (see rules)
+  "key_points": string[]    // 3-8 short bullets, each <= 140 chars
+}`;
+
+const RULES = `Rules:
+- Reply with ONLY the JSON object. No markdown fences, no commentary.
+- Write the same language as the source text.
+- Title: compose your own headline that says what this is really about — name the thing itself and what about it. Never copy the first sentence of the text, never a bare domain or site name, never "Untitled" or "Article". A reader glancing at a list of titles must recognize this one.
+- Tags: aim for 8-15. Include concrete entities (people, projects, tools, companies, places), the topic and its subtopics, the kind of thing it is (tutorial, announcement, opinion, spec, release, paper), words a reader would likely type to find it, and closely related concepts. No generic tags like "info" or "important".
+- Summary: a true summary, not excerpts. Write it for a reader who never saw the page: plain language, no unexplained jargon or bare acronyms, say what the thing is and why it matters. Cover the whole text: its main point, the key facts and numbers, the conclusion or takeaway. 4-10 sentences (up to ~1200 characters) — longer when the source is rich, never padding.
+- Key points: 3-8 bullets that carry the note's essence — what it is, what it does, versions/dates, numbers, commands, links worth keeping. Skip site chrome and navigation text.`;
+
+export function promptForNote(text) {
+  return {
+    system: `You file notes into a personal knowledge base. You classify, title and tag them so the owner can find them later by keyword. ${RULES}
+Output shape:
+${SCHEMA}`,
+    user: `File this note:\n"""\n${text}\n"""`,
+  };
+}
+
+export function promptForUrl(url, page) {
+  const meta = [
+    `URL: ${url}`,
+    page.title ? `Page title: ${page.title}` : '',
+    page.siteName ? `Site: ${page.siteName}` : '',
+    page.publishedAt ? `Published: ${page.publishedAt}` : '',
+  ].filter(Boolean).join('\n');
+  return {
+    system: `You read a web page and file it into a personal knowledge base as a summary note. Be faithful to the page: never invent facts, numbers or claims that are not in the text. ${RULES}
+Output shape:
+${SCHEMA}`,
+    user: `${meta}\n\nPage text:\n"""\n${page.text}\n"""`,
+  };
+}
+
+export function promptForRetag(note) {
+  const body = [note.title, note.category, note.summary, note.body].filter(Boolean).join('\n\n');
+  return {
+    system: `You re-file a note in a personal knowledge base. Return the same JSON shape you were given, improved. ${RULES}
+Output shape:
+${SCHEMA}`,
+    user: `Re-file this note:\n"""\n${body.slice(0, 12000)}\n"""`,
+  };
+}

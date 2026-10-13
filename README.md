@@ -1,0 +1,106 @@
+# Info Hoarder
+
+**Version 0.1.0.0.1**
+
+Paste a URL, paste a thought, hit save. An LLM reads it, titles it, categorizes it, tags it,
+and files it. Later you type a keyword and it comes back.
+
+Runs on your own machine. No npm packages — Node's built-in SQLite (with full-text search) and
+built-in `fetch` do the work.
+
+## Start it
+
+**Double-click `start-info-hoarder.bat`** — it starts the server in its own window and opens the
+page. `stop-info-hoarder.bat` shuts it down. (Closing the server window stops it too.)
+
+Or from a terminal:
+
+```powershell
+cd D:\Han\Apps\Office\info-hoarder
+npm start
+# → http://localhost:8787
+```
+
+Port taken? `node server.js --port 9000`, or change `port` in `config.json`.
+
+Then have an LLM server ready:
+
+- **LM Studio** → Developer tab → Start Server (default `http://localhost:1234/v1`).
+- **Unsloth Studio** → load a model → Settings → API for the port and the `sk-unsloth-…` key
+  (default `http://localhost:8888/v1`). Set the key in Settings inside this app, or export
+  `UNSLOTH_API_KEY` before starting.
+- Any other OpenAI-compatible endpoint works too — add a provider in Settings.
+
+## Using it
+
+- **One box.** Paste `https://...` and it fetches the page, extracts the readable text, and
+  writes a summary with source link. Paste prose and it becomes a tagged note. Links inside
+  prose stay attached.
+- **Paste the same link twice** and it does not create a clone — it bumps a "saved N×" counter.
+  Tracking junk (`utm_`, `fbclid`, …) is stripped before comparing.
+- **Search** is a small language:
+  | you type | meaning |
+  | --- | --- |
+  | `postgres sizing` | full-text, ranked, live prefix matching |
+  | `#bandwidth` | has tag |
+  | `cat:engineering` | in category |
+  | `is:url` / `is:note` | only links / only notes |
+  | `-cookie` | must not match |
+  Combine them: `postgres #bandwidth is:url -cookie`
+- **Tags and categories** in the left rail are clickable filters. The LLM invents 8–15 tags per
+  capture (entities, topics, subtopics, content type, likely search words); you can
+  add, remove, rename, pin, and re-file any note.
+- **Raw input.** The exact paste — URL or text — is kept in a `raw_input` field, shown in the
+  detail view whenever the filed text differs from it (e.g. a link whose page text was fetched).
+- **Keyboard:** `i` capture · `/` search · `p` clipboard · `Ctrl+Enter` save · `Esc` close.
+- **Bookmarklet** (Settings) saves the current page title + URL + selection in one click.
+- **Terminal:** `npm run save -- "the link"`, `echo "thought" | node cli.js`,
+  `node cli.js find postgres`, `node cli.js tags`; add `--provider lmstudio` to pick a provider.
+- **Export/Import** JSON in Settings. The vault is one file: `data/notes.db`.
+
+## How a capture flows
+
+```
+input ─► is it a link? ─► fetch page ─► readable text ─► LLM ─► {title, category, tags, summary, key points}
+                 └────────────────────────────────────────────► LLM ─► same shape for plain notes
+                                                    └► SQLite + FTS5 index, status: ready
+```
+
+A capture is never lost if the LLM or the site fails: the raw text is stored immediately, the
+note is marked `needs a retry`, and **Re-file with LLM** runs it again — using the model you have
+selected in the top bar, so fixing your provider settings is enough to unstick it.
+
+## Files
+
+| path | what |
+| --- | --- |
+| `server.js` | HTTP API + static UI, no framework |
+| `cli.js` | terminal save / find / tags (talks to the server) |
+| `src/db.js` | schema, FTS5 index + triggers, tags |
+| `src/search.js` | query language, bm25 ranking, related notes |
+| `src/capture.js` | queue, page fetch, LLM filing, dedupe |
+| `src/fetchpage.js` | readable-text extraction |
+| `src/llm.js` | OpenAI-compatible client + friendly errors |
+| `src/prompts.js` | the filing prompts |
+| `public/` | the UI |
+| `config.json` | providers and defaults |
+| `config.local.json` | your keys — created by Settings, git-ignored |
+| `start-info-hoarder.bat` | double-click launcher: starts the server, opens the page |
+| `stop-info-hoarder.bat` | stops the server |
+
+## Config
+
+`config.json` lists providers (`baseUrl`, `model`, `apiKeyEnv`, `jsonMode`). Settings writes
+overrides to `config.local.json`. Leave `model` empty to use whatever the server has loaded.
+Turn on **strict JSON mode** only for servers that support `response_format` (LM Studio ≥ 0.5,
+OpenAI-compatible clouds); the app parses JSON out of plain prose otherwise.
+
+## Limits worth knowing
+
+- Sites behind a login, a paywall, or heavy JavaScript give little text. The app says so and
+  keeps your paste; paste the article text yourself and the link is still attached.
+- Local models need a context window big enough for the page (default cap: 14 000 chars).
+- **Thinking models** get a 4 000-token answer budget; if their answer never yields usable
+  JSON, the capture retries once with half the page text (thinking scales with input length).
+- **GitHub repo links** fetch the README directly instead of scraping the page chrome.
+- The app binds to `127.0.0.1` only. It is a personal tool, not a hosted service.

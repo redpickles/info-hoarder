@@ -1,0 +1,281 @@
+import { createNote, updateNote, setTags, findByHash, bumpSeen, getNote, tagsFor } from './db.js';
+import { chat } from './llm.js';
+import { fetchPage } from './fetchpage.js';
+import { promptForNote, promptForUrl, promptForRetag } from './prompts.js';
+import { detectUrls, urlKey, hostOf, titleFromUrl, dedupeTags, truncate, normalizeTag, wordCount, extractJson, textHash } from './util.js';
+import { loadConfig } from './config.js';
+
+const queue = [];
+let running = 0;
+
+export function queueStats() {
+  return { queued: queue.length, running };
+}
+
+export function capture({ input, provider, hint } = {}) {
+  const text = String(input ?? '').trim();
+  if (!text) throw new Error('Nothing to save.');
+
+  const cfg = loadConfig();
+  const providerId = provider || cfg.defaultProvider;
+  const urls = detectUrls(text);
+  const prose = text.replace(/\bhttps?:\/\/[^\s<>"'()\[\]]+|\bwww\.[^\s<>"'()\[\]]+/gi, '').trim();
+
+  const created = [];
+  const deduped = [];
+
+  if (urls.length && prose.length < 40) {
+    // A paste that is basically just links: one note per link.
+    const seen = new Set();
+    for (const url of urls.slice(0, 6)) {
+      const key = urlKey(url);
+      if (seen.has(key)) continue;
+      seen.add(key);
+      const existing = findByHash(key);
+      if (existing) {
+        bumpSeen(existing.id);
+        deduped.push(getNote(existing.id));
+        continue;
+      }
+      const id = createNote({
+        kind: 'url',
+        body: text.length > 40 ? text : url,
+        raw_input: text,
+        source_url: url,
+        source_host: hostOf(url),
+        content_hash: key,
+        provider: providerId,
+      });
+      created.push(id);
+    }
+  } else {
+    // Text (with links inside it, or not). One note, links stay attached.
+    const url = urls[0] || null;
+    // A bare link dedupes by normalized URL; anything with prose dedupes by the paste itself.
+    const key = url && prose.length < 40 ? urlKey(url) : textHash(text);
+    const existing = findByHash(key);
+    if (existing) {
+      bumpSeen(existing.id);
+      deduped.push(getNote(existing.id));
+      return { ids: [], deduped, queued: 0 };
+    }
+    const id = createNote({
+      kind: url ? 'url' : 'note',
+      body: text,
+      raw_input: text,
+      source_url: url,
+      source_host: url ? hostOf(url) : '',
+      content_hash: key,
+      provider: providerId,
+      note: hint || '',
+    });
+    created.push(id);
+  }
+
+  for (const id of created) enqueue(id);
+  return { ids: created, deduped, queued: created.length };
+}
+
+export function enqueue(id) {
+  queue.push(Number(id));
+  pump();
+}
+
+export function reprocess(id, { provider } = {}) {
+  const note = getNote(id);
+  if (!note) throw new Error('No such note.');
+  // A retry usually means "the provider you just picked works, use that one".
+  updateNote(id, { status: 'processing', error: null, ...(provider ? { provider } : {}) });
+  queue.push(Number(id));
+  pump();
+  return { id: Number(id), provider: provider || note.provider };
+}
+
+function pump() {
+  const cfg = loadConfig();
+  const max = Math.max(1, Math.min(Number(cfg.maxParallel) || 1, 4));
+  while (running < max && queue.length) {
+    const id = queue.shift();
+    running++;
+    run(id)
+      .catch((e) => {
+        // The paste is already stored; mark it so the UI can offer "Re-file with LLM".
+        console.error(`[capture #${id}]`, e.message);
+        try {
+          const n = getNote(id);
+          const patch = { status: 'failed', error: e.message };
+          if (n && !n.title) {
+            const seed = n.kind === 'url' && n.source_url ? titleFromUrl(n.source_url) : n.body;
+            patch.title = truncate(firstLine(seed), 90) || 'Saved paste';
+          }
+          updateNote(id, patch);
+        } catch { /* ignore */ }
+      })
+      .finally(() => { running--; pump(); });
+  }
+}
+
+async function run(id) {
+  const cfg = loadConfig();
+  let note = getNote(id);
+  if (!note) return;
+
+  const providerId = note.provider || cfg.defaultProvider;
+  let page = null;
+
+  if (note.kind === 'url' && note.source_url) {
+    try {
+      page = await fetchPage(note.source_url, cfg.maxContentChars);
+      updateNote(id, {
+        source_url: page.url || note.source_url,
+        source_host: hostOf(page.url || note.source_url),
+        source_title: page.title || '',
+        site_name: page.siteName || '',
+        body: page.text && page.text.length > wordCount(note.body) * 4 ? page.text : note.body,
+        note: page.note || '',
+        content_hash: canonicalHashFor(note, page),
+      });
+      note = getNote(id);
+    } catch (e) {
+      // The link is still worth keeping even if we cannot read the page.
+      updateNote(id, {
+        status: 'ready',
+        title: note.source_title || titleFromUrl(note.source_url),
+        category: 'reference',
+        summary: `Saved link. ${e.message}`,
+        key_points: [],
+        error: e.message,
+      });
+      setTags(id, [...deriveTagsFromUrl(note.source_url), ...tagsFor(id)]);
+      return;
+    }
+  }
+
+  const buildPrompt = (maxChars) =>
+    note.kind === 'url' && page?.text
+      ? promptForUrl(note.source_url, { ...page, text: page.text.slice(0, maxChars) })
+      : (note.status === 'ready' && note.title ? promptForRetag(note) : promptForNote(note.body.slice(0, maxChars)));
+
+  let prompt = buildPrompt(cfg.maxContentChars);
+  let { content, model } = await chat(providerId, [
+    { role: 'system', content: prompt.system },
+    { role: 'user', content: prompt.user },
+  ], {
+    temperature: cfg.temperature ?? 0.2,
+    maxTokens: 4000,
+    timeoutMs: 240000,
+  });
+
+  let parsed = parseLlmJson(content);
+  // Thinking models can spend the whole token budget rambling before the JSON appears.
+  // If nothing usable came back, retry once with half the text: shorter input, shorter rambling.
+  if (!hasFilingFields(parsed) && prompt.user.length > 4000) {
+    console.error(`[capture #${id}] LLM answer had no usable JSON; retrying with half the text`);
+    prompt = buildPrompt(Math.max(2000, Math.floor(cfg.maxContentChars / 2)));
+    const retry = await chat(providerId, [
+      { role: 'system', content: prompt.system },
+      { role: 'user', content: prompt.user },
+    ], {
+      temperature: cfg.temperature ?? 0.2,
+      maxTokens: 4000,
+      timeoutMs: 240000,
+    });
+    content = retry.content;
+    model = retry.model;
+    parsed = parseLlmJson(content);
+  }
+  const fallbackTitle = page?.title || note.source_title || titleFromUrl(note.source_url) || firstLine(note.body);
+
+  const title = cleanTitle(parsed.title) || fallbackTitle || 'Untitled';
+  const summary = String(parsed.summary || '').trim() || fallbackSummary(note, page);
+  const category = normalizeTag(parsed.category) || 'reference';
+  const keyPoints = (Array.isArray(parsed.key_points) ? parsed.key_points : [])
+    .map((k) => String(k).replace(/^[-*•]\s*/, '').trim()).filter(Boolean).slice(0, 8).map((k) => truncate(k, 200));
+
+  const tags = dedupeTags([
+    ...(Array.isArray(parsed.tags) ? parsed.tags : []),
+    ...(note.kind === 'url' ? deriveTagsFromUrl(note.source_url) : []),
+    page?.siteName ? [normalizeTag(page.siteName)] : [],
+    note.category ? [note.category] : [],
+  ], cfg.maxTags ?? 16);
+
+  updateNote(id, {
+    status: 'ready',
+    title,
+    summary,
+    category,
+    key_points: keyPoints,
+    provider: providerId,
+    model,
+    error: null,
+    word_count: wordCount(note.body),
+  });
+  setTags(id, tags);
+}
+
+function parseLlmJson(content) {
+  const parsed = extractJson(content);
+  return parsed && typeof parsed === 'object' ? parsed : {};
+}
+
+/** Did the model actually file anything, or just ramble (thinking models before the JSON)? */
+function hasFilingFields(parsed) {
+  return Boolean(
+    (parsed.title && String(parsed.title).trim()) ||
+    (parsed.summary && String(parsed.summary).trim()) ||
+    (Array.isArray(parsed.tags) && parsed.tags.length),
+  );
+}
+
+/** When the LLM gives no summary, use the page's own title + description, not raw page chrome. */
+function fallbackSummary(note, page) {
+  if (page) {
+    const t = String(page.title || note.source_title || '').trim();
+    const d = String(page.description || '').trim();
+    const parts = [];
+    if (t) parts.push(t);
+    if (d && !t.includes(d) && !d.includes(t)) parts.push(d);
+    if (parts.length) return truncate(parts.join(' — '), 600);
+  }
+  return truncate(note.body.replace(/\s+/g, ' '), 320);
+}
+
+function cleanTitle(t) {
+  let s = String(t ?? '').trim().replace(/^["'“”]+|["'“”]+$/g, '');
+  s = s.replace(/^(title|note|summary)\s*[:\-]\s*/i, '');
+  return truncate(s, 120);
+}
+
+function firstLine(text) {
+  const line = String(text).split('\n').map((l) => l.trim()).find(Boolean) || '';
+  return truncate(line, 90) || 'Untitled';
+}
+
+function deriveTagsFromUrl(url) {
+  const out = [];
+  try {
+    const u = new URL(url);
+    const host = u.hostname.replace(/^www\./i, '').toLowerCase();
+    out.push(host.split('.')[0]);
+    const parts = u.pathname.split('/').filter(Boolean).map((p) => normalizeTag(decodeURIComponent(p)));
+    out.push(...parts.slice(0, 2));
+    if (host.includes('github.com')) out.push('github', 'code');
+    if (host.includes('youtube.com')) out.push('video', 'youtube');
+    if (host.includes('arxiv.org')) out.push('paper', 'research');
+    if (/reddit\.com$/.test(host)) out.push('forum', 'reddit');
+    if (/news|blog|press/.test(host)) out.push('news');
+  } catch { /* ignore */ }
+  return out.filter(Boolean);
+}
+
+// Keep the dedupe key sane after a redirect: a bare-link note adopts the canonical
+// URL's key, a text note keeps its own text key, and nobody steals an existing key.
+function canonicalHashFor(note, page) {
+  const cur = note.content_hash;
+  if (!cur || String(cur).startsWith('text:')) return cur;
+  const key = page.canonical ? urlKey(page.canonical) : null;
+  if (!key || key === cur) return cur;
+  return findByHash(key) ? cur : key;
+}
+
+export { deriveTagsFromUrl };
