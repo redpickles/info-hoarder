@@ -12,7 +12,7 @@ const SCHEMA = `{
   "category": string,       // one short lowercase word, e.g. ${CATEGORIES.slice(0, 8).join(', ')}; invent a new one only if none fit
   "tags": string[],         // up to 10 lowercase hyphenated keywords, most relevant first, 1-3 words each
   "summary": string,        // 4-10 sentences, up to ~1200 chars (see rules)
-  "key_points": string[]    // 3-8 short bullets, each <= 140 chars
+  "key_points": string[]    // 10 short bullets, most relevant first, each <= 140 chars
 }`;
 
 const RULES = `Rules:
@@ -21,7 +21,7 @@ const RULES = `Rules:
 - Title: compose your own headline that says what this is really about — name the thing itself and what about it. Never copy the first sentence of the text, never a bare domain or site name, never "Untitled" or "Article". A reader glancing at a list of titles must recognize this one.
 - Tags: up to 10, ordered most relevant first — keep only the tags that best represent the text and drop marginal ones. Include concrete entities (people, projects, tools, companies, places), the topic and its subtopics, the kind of thing it is (tutorial, announcement, opinion, spec, release, paper), words a reader would likely type to find it, and closely related concepts. No generic tags like "info" or "important".
 - Summary: a true summary, not excerpts. Write it for a reader who never saw the page: plain language, no unexplained jargon or bare acronyms, say what the thing is and why it matters. Cover the whole text: its main point, the key facts and numbers, the conclusion or takeaway. 4-10 sentences (up to ~1200 characters) — longer when the source is rich, never padding.
-- Key points: 3-8 bullets that carry the note's essence — what it is, what it does, versions/dates, numbers, commands, links worth keeping. Skip site chrome and navigation text.`;
+- Key points: 10 bullets, most relevant first — what it is, what it does, versions/dates, numbers, commands, links worth keeping. Skip site chrome and navigation text. Give fewer only when the text genuinely has less to say; never pad, never repeat another bullet.`;
 
 export function promptForNote(text) {
   return {

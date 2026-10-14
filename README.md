@@ -1,6 +1,6 @@
 # Info Hoarder
 
-**Version 0.1.0.5**
+**Version 0.1.0.6**
 
 Paste a URL, paste a thought, hit save. An LLM reads it, titles it, categorizes it, tags it,
 and files it. Later you type a keyword and it comes back.
@@ -50,11 +50,19 @@ Then have an LLM server ready:
 - **Tags and categories** in the left rail are clickable filters. The LLM invents up to 10 tags per
   capture (entities, topics, subtopics, content type, likely search words), most relevant first; you
   can add, remove, rename, pin, and re-file any note.
+- **Key points.** The same filing pass also writes 10 bullets per note (most relevant first, each
+  ≤ 140 characters): what the thing is, what it does, versions and dates, numbers, commands, links
+  worth keeping. Site chrome and navigation text are skipped. Tunable with `maxKeyPoints` in
+  `config.json`; the bullets are generated from the source text, never from the summary.
 - **Raw input.** The paste — URL or text — is kept in a `raw_input` field, shown in the detail view
   whenever it differs from the filed text (e.g. a link whose page text was fetched). Text longer
   than 4096 characters is stored near-verbatim condensed (cut at a sentence boundary, marked
   ` […]`), and that applies to `raw_input` too: a long paste is overwritten by its condensed
   version, so raw input and filed text never diverge for pastes.
+- **Detail panel** slides in on the right, up to 920 px wide (capped at 96% of the window, so it
+  narrows on smaller screens). Summary and Key points sit side by side as tabs: click one to read
+  it, the other hides, and the tab you were last reading is kept for the next note you open. The
+  summary box is always as tall as its text, so it never scrolls inside.
 - **Keyboard:** `i` capture · `/` search · `p` clipboard · `Ctrl+Enter` save · `Esc` close.
 - **Bookmarklet** (Settings) saves the current page title + URL + selection in one click.
 - **Terminal:** `npm run save -- "the link"`, `echo "thought" | node cli.js`,
@@ -99,6 +107,11 @@ selected in the top bar, so fixing your provider settings is enough to unstick i
 overrides to `config.local.json`. Leave `model` empty to use whatever the server has loaded.
 Turn on **strict JSON mode** only for servers that support `response_format` (LM Studio ≥ 0.5,
 OpenAI-compatible clouds); the app parses JSON out of plain prose otherwise.
+
+Caps live here too: `maxTags` (10 tags per note), `maxKeyPoints` (10 bullets), `maxBodyChars`
+(4096 — longer pastes are stored condensed), `maxContentChars` (14 000 — page text handed to the
+model). `config.local.json` overrides any of them. Restart the server after changing a cap: the
+config is read once at startup.
 
 ## Limits worth knowing
 

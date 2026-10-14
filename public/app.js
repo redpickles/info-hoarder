@@ -9,7 +9,7 @@ const state = {
   items: [], total: 0, limit: 60,
   providers: [], provider: '', settings: {},
   tagCloud: [], catsList: [], stats: {},
-  openId: null, lastPending: '',
+  openId: null, lastPending: '', tab: 'summary',
 };
 
 async function api(path, opts = {}) {
@@ -214,6 +214,7 @@ async function openDetail(id) {
     state.openId = n.id;
     $('#detail').innerHTML = detailHtml(n);
     $('#detail').classList.remove('hidden');
+    applyTab();
     $('#detail').scrollTop = 0;
   } catch (e) { toast(esc(e.message), true); }
 }
@@ -252,14 +253,15 @@ function detailHtml(n) {
       <details><summary class="hint">show / hide</summary><div class="d-body">${esc((n.raw_input || '').slice(0, 20000))}</div></details>
     </div>` : ''}
 
-    <div class="d-section">
-      <div class="d-label">Summary</div>
-      <textarea class="line" data-field="summary" rows="4">${esc(n.summary || '')}</textarea>
-    </div>
-
-    <div class="d-section">
-      <div class="d-label">Key points</div>
-      ${points}
+    <div class="d-tabs">
+      <div class="tabbar">
+        <button class="tab" data-tab="summary">Summary</button>
+        <button class="tab" data-tab="points">Key points</button>
+      </div>
+      <div class="tab-body" data-tab="summary">
+        <textarea class="line" data-field="summary" rows="8">${esc(n.summary || '')}</textarea>
+      </div>
+      <div class="tab-body" data-tab="points">${points}</div>
     </div>
 
     <div class="d-section">
@@ -304,6 +306,20 @@ function closeDetail() {
   $('#detail').classList.add('hidden');
   $('#detail').innerHTML = '';
   state.openId = null;
+}
+
+// Summary and Key points are two tabs side by side: only the active one is
+// rendered. The choice is remembered in state, so the next note you open keeps
+// the tab you were reading.
+function applyTab() {
+  for (const b of $$('#detail [data-tab]')) b.classList.toggle('on', b.dataset.tab === state.tab);
+  fitSummary($('[data-field=summary]'));
+}
+
+// The summary box is always as tall as its text, so it never scrolls internally.
+function fitSummary(ta) {
+  if (!ta || ta.closest('.tab-body:not(.on)')) return; // hidden tab: nothing to measure
+  ta.style.height = (ta.scrollHeight + 2) + 'px'; // + 1px top/bottom border
 }
 
 // ---------------------------------------------------------------- queue
@@ -457,7 +473,7 @@ function debounce(fn, ms) {
 }
 
 document.addEventListener('click', async (e) => {
-  const t = e.target.closest('[data-id],[data-tag],[data-cat],[data-open],[data-close],[data-x],[data-clear],[data-del],[data-pin],[data-reprocess],[data-copy],[data-copy-bm],[data-save],[data-addtags],[data-rmtag],[data-test],[data-models],[data-save-settings],[data-stop]');
+  const t = e.target.closest('[data-id],[data-tag],[data-cat],[data-open],[data-close],[data-x],[data-clear],[data-del],[data-pin],[data-reprocess],[data-copy],[data-copy-bm],[data-save],[data-addtags],[data-rmtag],[data-test],[data-models],[data-save-settings],[data-tab],[data-stop]');
   if (!t) return;
 
   if ('stop' in t.dataset) return; // source links inside a card: let the browser open them
@@ -469,6 +485,7 @@ document.addEventListener('click', async (e) => {
   if ('clear' in t.dataset) { state.tags = []; state.cats = []; state.kinds = []; return loadList(); }
   if (t.dataset.x) { return toggleFilter(t.dataset.x, t.dataset.v); }
   if ('close' in t.dataset) { $('#modal').classList.add('hidden'); return closeDetail(); }
+  if (t.dataset.tab) { state.tab = t.dataset.tab; applyTab(); return; }
 
   if (t.dataset.del) {
     if (!confirm('Delete this note for good?')) return;
@@ -594,13 +611,10 @@ document.addEventListener('change', async (e) => {
   } catch (err) { toast(esc(err.message), true); }
 });
 
-// Click on the summary box: expand it to show all its text (no internal scrolling).
-// Click anywhere else on the page: shrink it back to the default height.
+// Re-fit the summary box after any click, so an edit that changes its length
+// settles straight away. The box is always as tall as its text: no internal scrollbar.
 document.addEventListener('click', (e) => {
-  for (const t of document.querySelectorAll('textarea[data-field=summary]')) {
-    if (t === e.target) t.style.height = (t.scrollHeight + 2) + 'px'; // + 1px top/bottom border
-    else t.style.height = '';
-  }
+  for (const t of document.querySelectorAll('textarea[data-field=summary]')) fitSummary(t);
 });
 
 // ---------------------------------------------------------------- boot

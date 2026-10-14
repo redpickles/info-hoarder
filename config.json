@@ -6,6 +6,7 @@
   "maxParallel": 1,
   "maxContentChars": 14000,
   "maxTags": 10,
+  "maxKeyPoints": 10,
   "maxBodyChars": 4096,
   "providers": [
     {

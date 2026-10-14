@@ -192,7 +192,7 @@ async function run(id) {
   const summary = String(parsed.summary || '').trim() || fallbackSummary(note, page);
   const category = normalizeTag(parsed.category) || 'reference';
   const keyPoints = (Array.isArray(parsed.key_points) ? parsed.key_points : [])
-    .map((k) => String(k).replace(/^[-*•]\s*/, '').trim()).filter(Boolean).slice(0, 8).map((k) => truncate(k, 200));
+    .map((k) => String(k).replace(/^[-*•]\s*/, '').trim()).filter(Boolean).slice(0, cfg.maxKeyPoints ?? 10).map((k) => truncate(k, 200));
 
   // Retry on the LLM giving no tags, not on the merged list being empty: a
   // re-file already has a category that would mask the missing tags.
