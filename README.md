@@ -1,6 +1,6 @@
 # Info Hoarder
 
-**Version 0.1.0.4**
+**Version 0.1.0.5**
 
 Paste a URL, paste a thought, hit save. An LLM reads it, titles it, categorizes it, tags it,
 and files it. Later you type a keyword and it comes back.
@@ -16,7 +16,7 @@ page. `stop-info-hoarder.bat` shuts it down. (Closing the server window stops it
 Or from a terminal:
 
 ```powershell
-cd D:\Han\Apps\Office\info-hoarder
+cd D:\_Apps\info-hoarder
 npm start
 # → http://localhost:8787
 ```
@@ -27,8 +27,8 @@ Then have an LLM server ready:
 
 - **LM Studio** → Developer tab → Start Server (default `http://localhost:1234/v1`).
 - **Unsloth Studio** → load a model → Settings → API for the port and the `sk-unsloth-…` key
-  (default `http://localhost:8888/v1`). Set the key in Settings inside this app, or export
-  `UNSLOTH_API_KEY` before starting.
+  (default `http://localhost:8888/v1`). Set the key in Settings inside this app — keys live
+  only in git-ignored `config.local.json`, never in the environment.
 - Any other OpenAI-compatible endpoint works too — add a provider in Settings.
 
 ## Using it
@@ -47,9 +47,9 @@ Then have an LLM server ready:
   | `is:url` / `is:note` | only links / only notes |
   | `-cookie` | must not match |
   Combine them: `postgres #bandwidth is:url -cookie`
-- **Tags and categories** in the left rail are clickable filters. The LLM invents 8–15 tags per
-  capture (entities, topics, subtopics, content type, likely search words); you can
-  add, remove, rename, pin, and re-file any note.
+- **Tags and categories** in the left rail are clickable filters. The LLM invents up to 10 tags per
+  capture (entities, topics, subtopics, content type, likely search words), most relevant first; you
+  can add, remove, rename, pin, and re-file any note.
 - **Raw input.** The paste — URL or text — is kept in a `raw_input` field, shown in the detail view
   whenever it differs from the filed text (e.g. a link whose page text was fetched). Text longer
   than 4096 characters is stored near-verbatim condensed (cut at a sentence boundary, marked

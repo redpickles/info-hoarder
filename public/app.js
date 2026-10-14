@@ -594,6 +594,15 @@ document.addEventListener('change', async (e) => {
   } catch (err) { toast(esc(err.message), true); }
 });
 
+// Click on the summary box: expand it to show all its text (no internal scrolling).
+// Click anywhere else on the page: shrink it back to the default height.
+document.addEventListener('click', (e) => {
+  for (const t of document.querySelectorAll('textarea[data-field=summary]')) {
+    if (t === e.target) t.style.height = (t.scrollHeight + 2) + 'px'; // + 1px top/bottom border
+    else t.style.height = '';
+  }
+});
+
 // ---------------------------------------------------------------- boot
 
 async function boot() {

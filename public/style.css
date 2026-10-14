@@ -141,7 +141,7 @@ main { display: grid; grid-template-columns: 210px 1fr; gap: 18px; padding: 0 18
 .d-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 18px; }
 .d-src { font-size: 13px; word-break: break-all; }
 input.line { width: 100%; background: var(--bg); }
-textarea.line { width: 100%; background: var(--bg); min-height: 90px; }
+textarea.line { width: 100%; background: var(--bg); min-height: 90px; transition: height 150ms ease; }
 
 /* ---------- modal ---------- */
 .modal {
