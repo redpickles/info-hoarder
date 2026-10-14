@@ -7,7 +7,7 @@
   "maxContentChars": 14000,
   "maxTags": 10,
   "maxKeyPoints": 10,
-  "maxBodyChars": 4096,
+  "maxBodyChars": 8192,
   "providers": [
     {
       "id": "lmstudio",

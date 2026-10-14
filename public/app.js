@@ -295,7 +295,7 @@ function detailHtml(n) {
       <button class="ghost" data-pin="${n.id}">${n.pinned ? 'Unpin' : 'Pin'}</button>
       <button class="ghost" data-reprocess="${n.id}">Re-file with LLM</button>
       <button class="ghost" data-copy="${esc(n.source_url || '')}">Copy link</button>
-      <button class="ghost" data-save="${n.id}">Edit</button>
+      <button class="ghost" data-save="${n.id}">Save edits</button>
       <span class="grow"></span>
       <button class="danger" data-del="${n.id}">Delete</button>
     </div>
