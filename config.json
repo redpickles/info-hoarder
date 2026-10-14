@@ -13,7 +13,6 @@
       "label": "LM Studio (local)",
       "baseUrl": "http://localhost:1234/v1",
       "apiKey": "",
-      "apiKeyEnv": "",
       "model": "",
       "jsonMode": false
     },
@@ -22,7 +21,6 @@
       "label": "Unsloth Studio (local)",
       "baseUrl": "http://localhost:8888/v1",
       "apiKey": "",
-      "apiKeyEnv": "UNSLOTH_API_KEY",
       "model": "",
       "jsonMode": false
     },
@@ -31,7 +29,6 @@
       "label": "Unsloth API (cloud)",
       "baseUrl": "https://api.unsloth.ai/v1",
       "apiKey": "",
-      "apiKeyEnv": "UNSLOTH_API_KEY",
       "model": "qwen3-235b-a22b",
       "jsonMode": true
     }

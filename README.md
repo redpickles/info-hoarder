@@ -58,7 +58,9 @@ Then have an LLM server ready:
 - **Bookmarklet** (Settings) saves the current page title + URL + selection in one click.
 - **Terminal:** `npm run save -- "the link"`, `echo "thought" | node cli.js`,
   `node cli.js find postgres`, `node cli.js tags`; add `--provider lmstudio` to pick a provider.
-- **Export/Import** JSON in Settings. The vault is one file: `data/notes.db`.
+- **Export/Import** JSON in Settings. The vault is one file: `data/notes.db` — or your chosen
+  data folder (Settings "Data folder"): any path, created with a blank vault if missing, switched
+  live. Multiple folders = multiple vaults you can swap between.
 
 ## How a capture flows
 
@@ -92,7 +94,7 @@ selected in the top bar, so fixing your provider settings is enough to unstick i
 
 ## Config
 
-`config.json` lists providers (`baseUrl`, `model`, `apiKeyEnv`, `jsonMode`). Settings writes
+`config.json` lists providers (`baseUrl`, `model`, `jsonMode`). Settings writes
 overrides to `config.local.json`. Leave `model` empty to use whatever the server has loaded.
 Turn on **strict JSON mode** only for servers that support `response_format` (LM Studio ≥ 0.5,
 OpenAI-compatible clouds); the app parses JSON out of plain prose otherwise.

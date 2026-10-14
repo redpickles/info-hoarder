@@ -143,6 +143,7 @@ bin/
 # other files
 *.7z
 config.local.json
+data/
 test.php
 prepros.config
 _backup/

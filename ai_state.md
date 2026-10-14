@@ -2,7 +2,7 @@
 
 ## Project Overview
 - Personal "info hoarder" tool (Windows, single user): paste a URL or a thought → an LLM files it (title, category, 8–15 tags, summary, key points) into a local vault; later you retrieve it by typing keywords.
-- The vault is one file: `data/notes.db`. Server binds `127.0.0.1:8787` only — personal tool, never a hosted service.
+- The vault is one file: `data/notes.db` (or Settings "Data folder" → `dataDir` config key; folder + blank vault auto-created, hot-swapped live). Server binds `127.0.0.1:8787` only — personal tool, never a hosted service. `data/` and `config.local.json` are git-ignored.
 
 ## Stack & Architecture
 - Node ≥22.5 (running 24.21), zero npm deps: built-in `node:sqlite` (WAL journal, FTS5 + insert/update/delete triggers) and built-in global `fetch`. UI hand-rolled.
@@ -33,6 +33,8 @@
 - Body cap: pastes/page text over `maxBodyChars` (new config key, 4096) are stored near-verbatim condensed via `util.condense()` — sentence-boundary cut + ` […]` marker, never paraphrases; `raw_input` still keeps the full paste. Verified end-to-end (8510-char paste → 3969-char body, raw kept; test note deleted).
 - Fetch rule: only bare-link pastes fetch a page now; mixed text-with-URLs is filed `kind: 'note'` (link kept as `source_url`, not retrieved) — one-line change in `capture.js` else-branch. Verified: mixed paste stayed `note` with empty `source_title`; bare `https://example.com` fetched (`Example Domain`). Test notes deleted.
 - README: updated "One box" + flow diagram for the fetch rule, and the raw-input bullet for the 4096-char body condensation.
+- Dropped `apiKeyEnv` everywhere (UI field, config keys, resolveProvider env lookup, `needsKey`, error text, startup log) — keys now only live in git-ignored `config.local.json`; provider test passes with direct `apiKey`.
+- Data folder setting: `dataDir` config key; `server.dbPath()` resolves it (falls back to `db` key), used at startup and in Settings POST which hot-swaps the vault (`db.init` re-open; now closes the old `DatabaseSync` handle — Windows kept the file locked otherwise). UI row `s-data` + switched-toast. Verified: switched to `data-test` (blank vault created, 0 notes), switched back (9 notes), test folder deleted. `data/` git-ignored + untracked.
 - Tag budget: up to 10 per note now — `maxTags` 16→10 in both configs (local overrides committed), prompt RULES + `promptForTags` say "up to 10, most relevant first, drop marginal". Verified: fresh capture filed exactly 10 relevant tags (test note deleted).
 - UI tag rail decluttered (`public/app.js renderRails`): shows top 16 tags by count (40 when the filter box has text), always includes active filter tags, rest summarized as `+N more — type above to filter`. Verified in browser (177 tags → 16 shown + hint).
 

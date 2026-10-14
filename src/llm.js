@@ -85,7 +85,7 @@ function hint(e, p) {
 function hintStatus(status, raw, p) {
   const base = `${p.label || p.id} (${p.baseUrl})`;
   if (status === 401 || status === 403) {
-    return `${base} rejected the API key (HTTP ${status}). Set the key in Settings, or export ${p.apiKeyEnv || 'an API key'} before starting the app.`;
+    return `${base} rejected the API key (HTTP ${status}). Set the key in Settings.`;
   }
   if (status === 404) {
     return `${base} returned 404. The baseUrl probably needs /v1 on the end, and "model" must match an id from GET /v1/models.`;

@@ -344,7 +344,7 @@ function settingsHtml(providers, settings) {
     <div class="pv" data-pv="${i}">
       <div class="pv-head">
         <span class="name">${esc(p.label)}</span>
-        <span class="badge ${p.hasKey ? '' : 'processing'}">${p.hasKey ? 'key ok' : (p.apiKeyEnv ? `needs $${esc(p.apiKeyEnv)}` : 'no key')}</span>
+        <span class="badge ${p.hasKey ? '' : 'processing'}">${p.hasKey ? 'key ok' : 'no key'}</span>
         <label class="def hint"><input type="radio" name="defprov" value="${esc(p.id)}" ${p.id === settings.defaultProvider ? 'checked' : ''}> default</label>
       </div>
       <div class="grid2">
@@ -353,7 +353,6 @@ function settingsHtml(providers, settings) {
         <input class="line" data-p="model" value="${esc(p.model)}" placeholder="model id (blank = server default)" list="models-${esc(p.id)}">
         <datalist id="models-${esc(p.id)}"></datalist>
         <input class="line" data-p="apiKey" value="${esc(p.apiKey || '')}" placeholder="API key (blank = keep current)">
-        <input class="line" data-p="apiKeyEnv" value="${esc(p.apiKeyEnv || '')}" placeholder="env var holding the key">
       </div>
       <div class="spread">
         <label class="hint"><input type="checkbox" data-p="jsonMode" ${p.jsonMode ? 'checked' : ''}> strict JSON mode</label>
@@ -366,13 +365,14 @@ function settingsHtml(providers, settings) {
 
   return `<div class="sheet">
     <h2>Settings</h2>
-    <p class="lead">Providers are OpenAI-compatible endpoints. The app talks to one of them per capture. Keys saved here go to <span class="mono">config.local.json</span> (git-ignored); you can also use an environment variable.</p>
+    <p class="lead">Providers are OpenAI-compatible endpoints. The app talks to one of them per capture. Keys saved here go to <span class="mono">config.local.json</span> (git-ignored).</p>
 
     <div class="row"><label>Default provider</label><b>${esc(settings.defaultProvider)}</b></div>
     <div class="row"><label>Temperature</label><input class="line" id="s-temp" type="number" step="0.05" min="0" max="1.5" value="${settings.temperature}"></div>
     <div class="row"><label>Max tags</label><input class="line" id="s-maxtags" type="number" min="3" max="20" value="${settings.maxTags}"></div>
     <div class="row"><label>Max page chars</label><input class="line" id="s-maxchars" type="number" min="2000" max="60000" step="1000" value="${settings.maxContentChars}"></div>
     <div class="row"><label>Parallel jobs</label><input class="line" id="s-parallel" type="number" min="1" max="4" value="${settings.maxParallel}"></div>
+    <div class="row"><label>Data folder</label><input class="line" id="s-data" value="${esc(settings.dataDir || 'data')}" placeholder="data"></div>
 
     ${rows}
 
@@ -403,7 +403,6 @@ function collectProviders() {
     baseUrl: el.querySelector('[data-p=baseUrl]').value.trim(),
     model: el.querySelector('[data-p=model]').value.trim(),
     apiKey: el.querySelector('[data-p=apiKey]').value.trim(),
-    apiKeyEnv: el.querySelector('[data-p=apiKeyEnv]').value.trim(),
     jsonMode: el.querySelector('[data-p=jsonMode]').checked,
   }));
 }
@@ -416,6 +415,7 @@ async function saveSettings() {
     maxTags: Number($('#s-maxtags').value),
     maxContentChars: Number($('#s-maxchars').value),
     maxParallel: Number($('#s-parallel').value),
+    dataDir: $('#s-data').value.trim(),
     providers: collectProviders(),
   };
   try {
@@ -423,7 +423,7 @@ async function saveSettings() {
     state.providers = out.providers;
     state.settings = out.settings;
     await loadProviders();
-    toast('Settings saved.');
+    toast(out.switched ? `Settings saved — vault switched to ${out.settings.dataDir} (created if new).` : 'Settings saved.');
     $('#modal').classList.add('hidden');
   } catch (e) { toast(esc(e.message), true, 7000); }
 }

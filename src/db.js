@@ -8,6 +8,7 @@ let db = null;
 export function init(dbPath) {
   const abs = path.resolve(dbPath);
   mkdirSync(path.dirname(abs), { recursive: true });
+  if (db) try { db.close(); } catch { /* already closed */ } // release the old vault's file handle on hot-swap
   db = new DatabaseSync(abs);
   db.exec('PRAGMA journal_mode = WAL');
   db.exec('PRAGMA foreign_keys = ON');

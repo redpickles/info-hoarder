@@ -34,13 +34,13 @@ export function saveLocal(patch) {
   return loadConfig(true);
 }
 
-/** API keys live in the environment when apiKeyEnv is set, so secrets stay out of config.json. */
+/** API keys live in config.local.json, which is git-ignored, so secrets stay out of config.json. */
 export function resolveProvider(id) {
   const c = loadConfig();
   const list = c.providers || [];
   const p = list.find((x) => x.id === id) || list.find((x) => x.id === c.defaultProvider) || list[0];
   if (!p) throw new Error('No LLM provider configured. Add one in Settings.');
-  const key = (p.apiKeyEnv && process.env[p.apiKeyEnv]) || p.apiKey || '';
+  const key = p.apiKey || '';
   return { ...p, apiKey: key };
 }
 
@@ -52,9 +52,7 @@ export function publicProviders() {
     baseUrl: p.baseUrl,
     model: p.model || '',
     jsonMode: !!p.jsonMode,
-    apiKeyEnv: p.apiKeyEnv || '',
-    hasKey: !!(p.apiKeyEnv ? process.env[p.apiKeyEnv] : p.apiKey),
-    needsKey: !!p.apiKeyEnv && !(p.apiKeyEnv ? process.env[p.apiKeyEnv] : p.apiKey),
+    hasKey: !!p.apiKey,
   }));
 }
 
@@ -67,5 +65,6 @@ export function publicSettings() {
     maxTags: c.maxTags ?? 16,
     maxContentChars: c.maxContentChars ?? 14000,
     maxParallel: c.maxParallel ?? 1,
+    dataDir: String(c.dataDir ?? '').trim() || path.dirname(String(c.db || 'data/notes.db')),
   };
 }

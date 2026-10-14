@@ -220,25 +220,32 @@ async function handle(req, res, url) {
   if (route === '/api/settings' && method === 'POST') {
     const body = await readBody(req);
     const patch = {};
-    for (const k of ['defaultProvider', 'temperature', 'maxTags', 'maxContentChars', 'maxParallel', 'port']) {
+    for (const k of ['defaultProvider', 'temperature', 'maxTags', 'maxContentChars', 'maxParallel', 'port', 'dataDir']) {
       if (body[k] !== undefined) patch[k] = body[k];
     }
     if (Array.isArray(body.providers)) {
       patch.providers = body.providers.map((p) => ({
         id: String(p.id), label: String(p.label || p.id), baseUrl: String(p.baseUrl || ''),
-        apiKey: p.apiKey === undefined ? '' : String(p.apiKey), apiKeyEnv: p.apiKeyEnv === undefined ? '' : String(p.apiKeyEnv),
+        apiKey: p.apiKey === undefined ? '' : String(p.apiKey),
         model: String(p.model || ''), jsonMode: !!p.jsonMode,
       }));
       // Merge with existing keys when the UI sends empty ones.
       const existing = loadConfig().providers || [];
       patch.providers = patch.providers.map((p) => {
         const old = existing.find((x) => x.id === p.id);
-        if (old) { if (!p.apiKey) p.apiKey = old.apiKey; if (!p.apiKeyEnv) p.apiKeyEnv = old.apiKeyEnv; }
+        if (old && !p.apiKey) p.apiKey = old.apiKey;
         return p;
       });
     }
+    const beforeDb = dbPath();
     saveLocal(patch);
-    return ok(res, { settings: publicSettings(), providers: publicProviders() });
+    const afterDb = dbPath();
+    let switched = false;
+    if (afterDb !== beforeDb) {
+      db.init(afterDb); // vault hot-swap: folder + blank .db are created if missing
+      switched = true;
+    }
+    return ok(res, { settings: publicSettings(), providers: publicProviders(), db: afterDb, switched });
   }
 
   // ---- import / export -----------------------------------------------------
@@ -301,7 +308,15 @@ const handler = (req, res) => {
 
 const port = Number(process.argv.find((a, i) => process.argv[i - 1] === '--port') || process.env.PORT || loadConfig().port || 8787);
 
-db.init(path.resolve(ROOT, loadConfig().db || 'data/notes.db'));
+// Vault location: the Settings "Data folder" (dataDir) wins over the raw db path.
+// db.init creates the folder and a blank vault when they are missing.
+function dbPath() {
+  const c = loadConfig();
+  const dir = String(c.dataDir ?? '').trim();
+  return path.resolve(ROOT, dir ? path.join(dir, 'notes.db') : c.db || 'data/notes.db');
+}
+
+db.init(dbPath());
 const stale = db.requeueStale();
 for (const id of stale) capture.enqueue(id);
 
@@ -311,8 +326,8 @@ createServer(handler).listen(port, '127.0.0.1', () => {
   console.log('');
   console.log('  Info Hoarder');
   console.log(`  http://localhost:${port}`);
-  console.log(`  LLM: ${provider.label}  ${provider.baseUrl}${provider.model ? '  model=' + provider.model : ''}${provider.apiKey ? '  (key set)' : provider.apiKeyEnv ? `  (missing $${provider.apiKeyEnv})` : ''}`);
-  console.log(`  DB:  ${path.resolve(ROOT, cfg.db || 'data/notes.db')}`);
+  console.log(`  LLM: ${provider.label}  ${provider.baseUrl}${provider.model ? '  model=' + provider.model : ''}${provider.apiKey ? '  (key set)' : ''}`);
+  console.log(`  DB:  ${dbPath()}`);
   if (stale.length) console.log(`  Re-queued ${stale.length} note(s) left mid-capture.`);
   console.log('');
 });
