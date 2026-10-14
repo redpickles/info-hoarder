@@ -40,7 +40,7 @@ export function capture({ input, provider, hint } = {}) {
       const id = createNote({
         kind: 'url',
         body: condense(text.length > 40 ? text : url, cfg.maxBodyChars ?? 4096),
-        raw_input: text,
+        raw_input: condense(text, cfg.maxBodyChars ?? 4096),
         source_url: url,
         source_host: hostOf(url),
         content_hash: key,
@@ -64,7 +64,7 @@ export function capture({ input, provider, hint } = {}) {
     const id = createNote({
       kind: 'note',
       body: condense(text, cfg.maxBodyChars ?? 4096),
-      raw_input: text,
+      raw_input: condense(text, cfg.maxBodyChars ?? 4096),
       source_url: url,
       source_host: url ? hostOf(url) : '',
       content_hash: key,

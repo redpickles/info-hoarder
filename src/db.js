@@ -21,7 +21,7 @@ export function init(dbPath) {
       title        TEXT,
       summary      TEXT,
       body         TEXT NOT NULL,            -- raw input, or the page text we summarized
-      raw_input    TEXT,                     -- the paste exactly as entered (url or text)
+      raw_input    TEXT,                     -- the paste as entered, condensed when over the body cap
       category     TEXT,
       tags         TEXT,                     -- JSON array
       key_points   TEXT,                     -- JSON array

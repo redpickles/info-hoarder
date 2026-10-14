@@ -1,6 +1,6 @@
 # Info Hoarder
 
-**Version 0.1.0.0.2**
+**Version 0.1.0.4**
 
 Paste a URL, paste a thought, hit save. An LLM reads it, titles it, categorizes it, tags it,
 and files it. Later you type a keyword and it comes back.
@@ -50,10 +50,11 @@ Then have an LLM server ready:
 - **Tags and categories** in the left rail are clickable filters. The LLM invents 8–15 tags per
   capture (entities, topics, subtopics, content type, likely search words); you can
   add, remove, rename, pin, and re-file any note.
-- **Raw input.** The exact paste — URL or text — is kept in a `raw_input` field, shown in the
-  detail view whenever the filed text differs from it (e.g. a link whose page text was fetched).
-  Pasted or fetched text longer than 4096 characters is stored near-verbatim condensed (cut at a
-  sentence boundary, marked ` […]`); `raw_input` still keeps the full paste.
+- **Raw input.** The paste — URL or text — is kept in a `raw_input` field, shown in the detail view
+  whenever it differs from the filed text (e.g. a link whose page text was fetched). Text longer
+  than 4096 characters is stored near-verbatim condensed (cut at a sentence boundary, marked
+  ` […]`), and that applies to `raw_input` too: a long paste is overwritten by its condensed
+  version, so raw input and filed text never diverge for pastes.
 - **Keyboard:** `i` capture · `/` search · `p` clipboard · `Ctrl+Enter` save · `Esc` close.
 - **Bookmarklet** (Settings) saves the current page title + URL + selection in one click.
 - **Terminal:** `npm run save -- "the link"`, `echo "thought" | node cli.js`,
