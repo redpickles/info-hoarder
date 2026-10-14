@@ -1,8 +1,8 @@
 import { createNote, updateNote, setTags, findByHash, bumpSeen, getNote, tagsFor } from './db.js';
 import { chat } from './llm.js';
 import { fetchPage } from './fetchpage.js';
-import { promptForNote, promptForUrl, promptForRetag } from './prompts.js';
-import { detectUrls, urlKey, hostOf, titleFromUrl, dedupeTags, truncate, normalizeTag, wordCount, extractJson, textHash } from './util.js';
+import { promptForNote, promptForUrl, promptForRetag, promptForTags } from './prompts.js';
+import { detectUrls, urlKey, hostOf, titleFromUrl, dedupeTags, truncate, normalizeTag, wordCount, extractJson, textHash, condense } from './util.js';
 import { loadConfig } from './config.js';
 
 const queue = [];
@@ -39,7 +39,7 @@ export function capture({ input, provider, hint } = {}) {
       }
       const id = createNote({
         kind: 'url',
-        body: text.length > 40 ? text : url,
+        body: condense(text.length > 40 ? text : url, cfg.maxBodyChars ?? 4096),
         raw_input: text,
         source_url: url,
         source_host: hostOf(url),
@@ -50,6 +50,8 @@ export function capture({ input, provider, hint } = {}) {
     }
   } else {
     // Text (with links inside it, or not). One note, links stay attached.
+    // Only a bare-link paste (handled above) fetches a page: an article/post
+    // that merely contains URLs is summarized as pasted, its links are not retrieved.
     const url = urls[0] || null;
     // A bare link dedupes by normalized URL; anything with prose dedupes by the paste itself.
     const key = url && prose.length < 40 ? urlKey(url) : textHash(text);
@@ -60,8 +62,8 @@ export function capture({ input, provider, hint } = {}) {
       return { ids: [], deduped, queued: 0 };
     }
     const id = createNote({
-      kind: url ? 'url' : 'note',
-      body: text,
+      kind: 'note',
+      body: condense(text, cfg.maxBodyChars ?? 4096),
       raw_input: text,
       source_url: url,
       source_host: url ? hostOf(url) : '',
@@ -131,7 +133,7 @@ async function run(id) {
         source_host: hostOf(page.url || note.source_url),
         source_title: page.title || '',
         site_name: page.siteName || '',
-        body: page.text && page.text.length > wordCount(note.body) * 4 ? page.text : note.body,
+        body: page.text && page.text.length > wordCount(note.body) * 4 ? condense(page.text, cfg.maxBodyChars ?? 4096) : note.body,
         note: page.note || '',
         content_hash: canonicalHashFor(note, page),
       });
@@ -192,11 +194,31 @@ async function run(id) {
   const keyPoints = (Array.isArray(parsed.key_points) ? parsed.key_points : [])
     .map((k) => String(k).replace(/^[-*•]\s*/, '').trim()).filter(Boolean).slice(0, 8).map((k) => truncate(k, 200));
 
+  // Retry on the LLM giving no tags, not on the merged list being empty: a
+  // re-file already has a category that would mask the missing tags.
+  let llmTags = dedupeTags(Array.isArray(parsed.tags) ? parsed.tags : [], cfg.maxTags ?? 16);
+  if (!llmTags.length) {
+    console.error(`[capture #${id}] LLM returned no tags; retrying with a tags-only prompt`);
+    const rp = promptForTags({ ...note, title, category, summary });
+    try {
+      const retry = await chat(providerId, [
+        { role: 'system', content: rp.system },
+        { role: 'user', content: rp.user },
+      ], {
+        temperature: cfg.temperature ?? 0.2,
+        maxTokens: 4000,
+        timeoutMs: 240000,
+      });
+      const reparsed = parseLlmJson(retry.content);
+      llmTags = dedupeTags(Array.isArray(reparsed.tags) ? reparsed.tags : [], cfg.maxTags ?? 16);
+    } catch { /* the filing already succeeded; keep it even if the retag retry fails */ }
+  }
+
   const tags = dedupeTags([
-    ...(Array.isArray(parsed.tags) ? parsed.tags : []),
+    ...llmTags,
     ...(note.kind === 'url' ? deriveTagsFromUrl(note.source_url) : []),
     page?.siteName ? [normalizeTag(page.siteName)] : [],
-    note.category ? [note.category] : [],
+    category ? [category] : [],
   ], cfg.maxTags ?? 16);
 
   updateNote(id, {

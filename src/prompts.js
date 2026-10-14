@@ -10,7 +10,7 @@ export const CATEGORIES = [
 const SCHEMA = `{
   "title": string,          // <= 80 chars, a headline you compose yourself (see rules)
   "category": string,       // one short lowercase word, e.g. ${CATEGORIES.slice(0, 8).join(', ')}; invent a new one only if none fit
-  "tags": string[],         // 8-15 lowercase hyphenated keywords, 1-3 words each
+  "tags": string[],         // up to 10 lowercase hyphenated keywords, most relevant first, 1-3 words each
   "summary": string,        // 4-10 sentences, up to ~1200 chars (see rules)
   "key_points": string[]    // 3-8 short bullets, each <= 140 chars
 }`;
@@ -19,7 +19,7 @@ const RULES = `Rules:
 - Reply with ONLY the JSON object. No markdown fences, no commentary.
 - Write the same language as the source text.
 - Title: compose your own headline that says what this is really about — name the thing itself and what about it. Never copy the first sentence of the text, never a bare domain or site name, never "Untitled" or "Article". A reader glancing at a list of titles must recognize this one.
-- Tags: aim for 8-15. Include concrete entities (people, projects, tools, companies, places), the topic and its subtopics, the kind of thing it is (tutorial, announcement, opinion, spec, release, paper), words a reader would likely type to find it, and closely related concepts. No generic tags like "info" or "important".
+- Tags: up to 10, ordered most relevant first — keep only the tags that best represent the text and drop marginal ones. Include concrete entities (people, projects, tools, companies, places), the topic and its subtopics, the kind of thing it is (tutorial, announcement, opinion, spec, release, paper), words a reader would likely type to find it, and closely related concepts. No generic tags like "info" or "important".
 - Summary: a true summary, not excerpts. Write it for a reader who never saw the page: plain language, no unexplained jargon or bare acronyms, say what the thing is and why it matters. Cover the whole text: its main point, the key facts and numbers, the conclusion or takeaway. 4-10 sentences (up to ~1200 characters) — longer when the source is rich, never padding.
 - Key points: 3-8 bullets that carry the note's essence — what it is, what it does, versions/dates, numbers, commands, links worth keeping. Skip site chrome and navigation text.`;
 
@@ -44,6 +44,21 @@ export function promptForUrl(url, page) {
 Output shape:
 ${SCHEMA}`,
     user: `${meta}\n\nPage text:\n"""\n${page.text}\n"""`,
+  };
+}
+
+// Narrow "tags only" prompt: small models that ignore the 8-15 tags rule in the
+// full filing prompt usually comply when asked for tags alone, with a tiny shape.
+export function promptForTags(note) {
+  const text = [note.title, note.category, note.summary, note.body].filter(Boolean).join('\n\n');
+  return {
+    system: `You add tags to a note in a personal knowledge base so the owner can find it later by keyword. Reply with ONLY this JSON object, nothing else:
+{"tags": ["keyword", "keyword"]}
+Rules for the tags array:
+- Up to 10 tags, most relevant first, each lowercase and hyphenated, 1-3 words.
+- Name what the note is about: people, projects, tools, topics, subtopics, related concepts.
+- Never use generic tags like "info", "important", "misc".`,
+    user: `Give the tags for this note:\n"""\n${text.slice(0, 6000)}\n"""`,
   };
 }
 

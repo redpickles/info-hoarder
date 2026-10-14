@@ -5,7 +5,8 @@
   "temperature": 0.2,
   "maxParallel": 1,
   "maxContentChars": 14000,
-  "maxTags": 16,
+  "maxTags": 10,
+  "maxBodyChars": 4096,
   "providers": [
     {
       "id": "lmstudio",

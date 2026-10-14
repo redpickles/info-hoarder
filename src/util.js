@@ -49,6 +49,19 @@ export function dedupeTags(list, max = 16) {
   return out;
 }
 
+/** Near-verbatim condensation for storage: keep as much of the original as fits,
+ * cut at a sentence boundary, mark the omission. Never paraphrases. */
+export function condense(text, max = 4096) {
+  const s = String(text ?? '');
+  if (s.length <= max) return s;
+  const room = max - 5; // room for " […]" marker
+  const head = s.slice(0, room);
+  const cut = Math.max(head.lastIndexOf('.'), head.lastIndexOf('!'), head.lastIndexOf('?'));
+  if (cut >= room * 0.5) return head.slice(0, cut + 1) + ' […]';
+  const ws = head.lastIndexOf(' ');
+  return (ws >= room * 0.5 ? head.slice(0, ws) : head) + ' […]';
+}
+
 const URL_RE = /\bhttps?:\/\/[^\s<>"'()\[\]]+|\bwww\.[^\s<>"'()\[\]]+/gi;
 
 export function detectUrls(text) {

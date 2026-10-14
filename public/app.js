@@ -184,11 +184,17 @@ async function loadTags() {
 function renderRails() {
   const filter = $('#tagfilter').value.toLowerCase();
   const on = new Set(state.tags);
-  $('#taglist').innerHTML = state.tagCloud
-    .filter((t) => !filter || t.name.includes(filter))
-    .slice(0, 120)
-    .map((t) => `<span class="tag${on.has(t.name) ? ' on' : ''}" data-tag="${esc(t.name)}">#${esc(t.name)}<span class="n">${t.count}</span></span>`)
-    .join('') || '<span class="hint">no tags yet</span>';
+  const matched = state.tagCloud.filter((t) => !filter || t.name.includes(filter));
+  // Smart rail: only the busiest tags, plus any tag you have active as a filter
+  // even if it sits outside the top; the rest stay reachable via the filter box.
+  const cap = filter ? 40 : 16;
+  const shown = matched.slice(0, cap);
+  for (const t of matched.slice(cap)) if (on.has(t.name) && shown.length < cap + 6) shown.push(t);
+  const hidden = matched.length - shown.length;
+  $('#taglist').innerHTML =
+    shown.map((t) => `<span class="tag${on.has(t.name) ? ' on' : ''}" data-tag="${esc(t.name)}">#${esc(t.name)}<span class="n">${t.count}</span></span>`).join('') +
+    (hidden ? `<span class="hint">+${hidden} more — type above to filter</span>` : '') ||
+    '<span class="hint">no tags yet</span>';
 
   const onCat = new Set(state.cats);
   $('#catlist').innerHTML = state.catsList

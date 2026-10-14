@@ -1,6 +1,6 @@
 # Info Hoarder
 
-**Version 0.1.0.0.1**
+**Version 0.1.0.0.2**
 
 Paste a URL, paste a thought, hit save. An LLM reads it, titles it, categorizes it, tags it,
 and files it. Later you type a keyword and it comes back.
@@ -33,9 +33,9 @@ Then have an LLM server ready:
 
 ## Using it
 
-- **One box.** Paste `https://...` and it fetches the page, extracts the readable text, and
-  writes a summary with source link. Paste prose and it becomes a tagged note. Links inside
-  prose stay attached.
+- **One box.** Paste a bare `https://...` and it fetches the page, extracts the readable text, and
+  writes a summary with source link. Paste prose and it becomes a tagged note — links inside
+  prose stay attached but are never fetched; the text you pasted is summarized as-is.
 - **Paste the same link twice** and it does not create a clone — it bumps a "saved N×" counter.
   Tracking junk (`utm_`, `fbclid`, …) is stripped before comparing.
 - **Search** is a small language:
@@ -52,6 +52,8 @@ Then have an LLM server ready:
   add, remove, rename, pin, and re-file any note.
 - **Raw input.** The exact paste — URL or text — is kept in a `raw_input` field, shown in the
   detail view whenever the filed text differs from it (e.g. a link whose page text was fetched).
+  Pasted or fetched text longer than 4096 characters is stored near-verbatim condensed (cut at a
+  sentence boundary, marked ` […]`); `raw_input` still keeps the full paste.
 - **Keyboard:** `i` capture · `/` search · `p` clipboard · `Ctrl+Enter` save · `Esc` close.
 - **Bookmarklet** (Settings) saves the current page title + URL + selection in one click.
 - **Terminal:** `npm run save -- "the link"`, `echo "thought" | node cli.js`,
@@ -61,7 +63,7 @@ Then have an LLM server ready:
 ## How a capture flows
 
 ```
-input ─► is it a link? ─► fetch page ─► readable text ─► LLM ─► {title, category, tags, summary, key points}
+input ─► only a link? ─► fetch page ─► readable text ─► LLM ─► {title, category, tags, summary, key points}
                  └────────────────────────────────────────────► LLM ─► same shape for plain notes
                                                     └► SQLite + FTS5 index, status: ready
 ```
