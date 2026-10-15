@@ -10,6 +10,7 @@ const state = {
   providers: [], provider: '', settings: {},
   tagCloud: [], catsList: [], stats: {},
   openId: null, lastPending: '', tab: 'summary',
+  filedAt: {}, wasPending: null,
 };
 
 async function api(path, opts = {}) {
@@ -115,6 +116,7 @@ async function loadList() {
 
 function renderList() {
   const list = $('#list');
+  for (const id in state.filedAt) if (Date.now() - state.filedAt[id] >= 8000) delete state.filedAt[id];
   renderChips();
   if (!state.items.length) {
     list.innerHTML = `<div class="empty">${state.q || state.tags.length || state.cats.length
@@ -142,7 +144,9 @@ function cardHtml(n) {
   const status = n.status !== 'ready'
     ? `<span class="badge ${n.status}">${n.status === 'processing' ? 'filing…' : 'needs a retry'}</span>` : '';
   const preview = n.snippet ? markSafe(clip(n.snippet, 300)) : esc(clip(n.summary || '', 260));
-  return `<article class="card${n.pinned ? ' pinned' : ''}" data-id="${n.id}">
+  const filedAt = state.filedAt[n.id];
+  const glow = filedAt !== undefined && Date.now() - filedAt < 8000;
+  return `<article class="card${n.pinned ? ' pinned' : ''}${glow ? ' filed' : ''}"${glow ? ` style="animation-delay:-${Math.min(Date.now() - filedAt, 8000)}ms"` : ''} data-id="${n.id}">
     <div class="card-top">
       <div class="card-title">${esc(title)} ${bits.join(' ')}</div>
       ${n.category ? `<span class="badge">${esc(n.category)}</span>` : ''}
@@ -332,6 +336,11 @@ async function pollQueue(force = false) {
   try {
     const out = await api('/api/queue');
     const pending = out.pending || [];
+    // A note that was pending last poll and is gone now has just finished filing: its card
+    // gets the glow. Remember when, so the animation can resume across list re-renders.
+    const nowPending = new Set(pending.map((p) => `${p.id}`));
+    for (const id of state.wasPending || new Set()) if (!nowPending.has(id)) state.filedAt[id] = Date.now();
+    state.wasPending = nowPending;
     const key = pending.map((p) => `${p.id}:${p.status}`).join(',');
     const q = $('#queue');
     if (pending.length) {

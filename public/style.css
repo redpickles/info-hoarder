@@ -103,6 +103,33 @@ main { display: grid; grid-template-columns: 210px 1fr; gap: 18px; padding: 0 18
 }
 .card:hover { border-color: #3c4350; }
 .card.pinned { border-color: #5a4f2c; }
+/* A card whose note just finished filing lights up for 8s: the outline is a plain white line
+   that FLICKERS over the first 3s (0 -> 37.5%) like a failing ceiling tube, so the brightness
+   stops are irregular and unevenly spaced rather than a smooth cycle, then fades back to --line
+   over the following 5s. Only border-color animates: no glow, no box-shadow anywhere. */
+.card.filed { animation: filed-flicker 8s linear 1; }
+@keyframes filed-flicker {
+  0%     { border-color: rgba(255,255,255,1) }
+  1.6%   { border-color: rgba(255,255,255,.72) }
+  3.1%   { border-color: rgba(255,255,255,.96) }
+  4.7%   { border-color: rgba(255,255,255,.44) }
+  5.9%   { border-color: rgba(255,255,255,.99) }
+  8.3%   { border-color: rgba(255,255,255,.81) }
+  10.2%  { border-color: rgba(255,255,255,1) }
+  12.1%  { border-color: rgba(255,255,255,.38) }
+  13%    { border-color: rgba(255,255,255,.92) }
+  15.4%  { border-color: rgba(255,255,255,.63) }
+  17.8%  { border-color: rgba(255,255,255,1) }
+  20.3%  { border-color: rgba(255,255,255,.51) }
+  22.6%  { border-color: rgba(255,255,255,.86) }
+  24.9%  { border-color: rgba(255,255,255,.69) }
+  27.4%  { border-color: rgba(255,255,255,1) }
+  29.8%  { border-color: rgba(255,255,255,.57) }
+  32%    { border-color: rgba(255,255,255,.9) }
+  34.3%  { border-color: rgba(255,255,255,.74) }
+  37.5%  { border-color: rgba(255,255,255,1) }
+  100%   { border-color: #2e333b }
+}
 .card-top { display: flex; gap: 8px; align-items: baseline; }
 .card-title { font-weight: 600; font-size: 15.5px; flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .card-title .src { color: var(--dim); font-weight: 400; font-size: 12.5px; }

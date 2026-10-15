@@ -1,6 +1,6 @@
 # Info Hoarder
 
-**Version 0.1.0.8**
+**Version 0.1.0.9**
 
 Paste a URL, paste a thought, hit save. An LLM reads it, titles it, categorizes it, tags it,
 and files it. Later you type a keyword and it comes back.
@@ -36,6 +36,10 @@ Then have an LLM server ready:
 - **One box.** Paste a bare `https://...` and it fetches the page, extracts the readable text, and
   writes a summary with source link. Paste prose and it becomes a tagged note — links inside
   prose stay attached but are never fetched; the text you pasted is summarized as-is.
+- **Filing done.** While the LLM works the card shows a `filing…` badge; the moment a note finishes
+  filing, that card's outline lights up white and flickers like a failing ceiling light for 3
+  seconds, then fades slowly back to the normal outline over the next 5. Re-filing lights it up
+  again.
 - **Paste the same link twice** and it does not create a clone — it bumps a "saved N×" counter.
   Tracking junk (`utm_`, `fbclid`, …) is stripped before comparing.
 - **Search** is a small language:
