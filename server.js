@@ -184,7 +184,7 @@ async function handle(req, res, url) {
         const n = db.getNote(id);
         if (!n) return bad(res, 'No such note.', 404);
         const patch = {};
-        for (const k of ['title', 'summary', 'body', 'category', 'source_url', 'pinned']) {
+        for (const k of ['title', 'summary', 'body', 'category', 'source_url', 'source_host', 'source_title', 'site_name', 'pinned']) {
           if (body[k] !== undefined) patch[k] = k === 'pinned' ? !!body[k] : String(body[k]);
         }
         if (body.key_points !== undefined) patch.key_points = Array.isArray(body.key_points) ? body.key_points : [];

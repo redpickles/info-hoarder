@@ -1,6 +1,6 @@
 # Info Hoarder
 
-**Version 0.1.0.7**
+**Version 0.1.0.8**
 
 Paste a URL, paste a thought, hit save. An LLM reads it, titles it, categorizes it, tags it,
 and files it. Later you type a keyword and it comes back.
@@ -63,6 +63,13 @@ Then have an LLM server ready:
   narrows on smaller screens). Summary and Key points sit side by side as tabs: click one to read
   it, the other hides, and the tab you were last reading is kept for the next note you open. The
   summary box is always as tall as its text, so it never scrolls inside.
+- **Source link.** The detail panel labels the source line `SOURCE [Edit]` when the note has a URL
+  and `SOURCE [Add]` when it doesn't. Click it and the URL line turns into an editable box, already
+  holding the current link, with `Update` and `Cancel` beside it: `Update` saves what is in the box
+  (a missing `https://` is added for you, and an empty box removes the link), `Cancel` closes the box
+  and changes nothing. The page title and site name the note showed are cleared on a save, because
+  they described the old page — the filed text is never re-fetched, and the dedupe key still holds
+  the previous URL, so an edit moves where the link points without changing what was filed.
 - **Keyboard:** `i` capture · `/` search · `p` clipboard · `Ctrl+Enter` save · `Esc` close.
 - **Bookmarklet** (Settings) saves the current page title + URL + selection in one click.
 - **Terminal:** `npm run save -- "the link"`, `echo "thought" | node cli.js`,

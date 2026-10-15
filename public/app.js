@@ -246,7 +246,10 @@ function detailHtml(n) {
     ${n.error ? `<div class="d-section"><span class="badge failed">LLM problem</span> <span class="hint">${esc(n.error)}</span></div>` : ''}
     ${n.note ? `<div class="d-section hint">${esc(n.note)}</div>` : ''}
 
-    <div class="d-section"><div class="d-label">Source</div><div class="d-src">${src}</div></div>
+    <div class="d-section">
+      <div class="d-srcrow"><span class="d-label">Source</span><button class="ghost" data-src="${n.id}" data-src-url="${esc(n.source_url || '')}">${n.source_url ? 'Edit' : 'Add'}</button></div>
+      <div class="d-src">${src}</div>
+    </div>
 
     ${n.raw_input && n.raw_input !== n.body ? `<div class="d-section">
       <div class="d-label">Raw input (as pasted)</div>
@@ -473,7 +476,7 @@ function debounce(fn, ms) {
 }
 
 document.addEventListener('click', async (e) => {
-  const t = e.target.closest('[data-id],[data-tag],[data-cat],[data-open],[data-close],[data-x],[data-clear],[data-del],[data-pin],[data-reprocess],[data-copy],[data-copy-bm],[data-save],[data-addtags],[data-rmtag],[data-test],[data-models],[data-save-settings],[data-tab],[data-stop]');
+  const t = e.target.closest('[data-id],[data-tag],[data-cat],[data-open],[data-close],[data-x],[data-clear],[data-del],[data-pin],[data-reprocess],[data-copy],[data-copy-bm],[data-save],[data-src],[data-src-update],[data-src-cancel],[data-addtags],[data-rmtag],[data-test],[data-models],[data-save-settings],[data-tab],[data-stop]');
   if (!t) return;
 
   if ('stop' in t.dataset) return; // source links inside a card: let the browser open them
@@ -537,6 +540,30 @@ document.addEventListener('click', async (e) => {
     toast('Saved edits.');
     openDetail(id);
     return loadList();
+  }
+  if (t.dataset.src) {
+    const line = t.closest('.d-section')?.querySelector('.d-src');
+    if (!line) return; // the box is already open
+    const cur = t.dataset.srcUrl || '';
+    const ed = document.createElement('div');
+    ed.className = 'd-srcedit';
+    ed.innerHTML = `<input class="line" data-src-input value="${esc(cur)}" placeholder="paste the link"><button class="ghost" data-src-update="${t.dataset.src}" ${cur ? 'data-src-has="1"' : ''}>Update</button><button class="ghost" data-src-cancel="${t.dataset.src}">Cancel</button>`;
+    line.replaceWith(ed);
+    return;
+  }
+  if (t.dataset.srcUpdate) {
+    const id = t.dataset.srcUpdate;
+    const raw = ($('[data-src-input]')?.value || '').trim();
+    if (!raw && !t.dataset.srcHas) { toast('Nothing to clear — type the link you want to add.'); return; }
+    const url = raw ? (/^https?:\/\//i.test(raw) ? raw : 'https://' + raw) : '';
+    await api(`/api/notes/${id}`, { method: 'PATCH', body: JSON.stringify({ source_url: url, source_host: '', source_title: '', site_name: '' }) });
+    toast(url ? 'Source saved.' : 'Source cleared.');
+    openDetail(id);
+    return loadList();
+  }
+  if (t.dataset.srcCancel) {
+    openDetail(t.dataset.srcCancel); // re-render from the server: box gone, original link back
+    return;
   }
   if (t.dataset.test) {
     const out = $(`[data-out="${t.dataset.test}"]`);

@@ -140,6 +140,12 @@ main { display: grid; grid-template-columns: 210px 1fr; gap: 18px; padding: 0 18
 }
 .d-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 18px; }
 .d-src { font-size: 13px; word-break: break-all; }
+.d-srcrow { display: flex; gap: 8px; align-items: center; margin-bottom: 4px; }
+.d-srcrow .d-label { margin-bottom: 0; }
+.d-srcrow button { font-size: 12px; padding: 3px 8px; }
+.d-srcedit { display: flex; gap: 8px; align-items: center; }
+.d-srcedit input { flex: 1; }
+.d-srcedit button { font-size: 12px; padding: 3px 8px; }
 .d-tabs { margin-top: 18px; }
 .tabbar { display: flex; gap: 4px; margin-bottom: -1px; }
 .tab { font-size: 12.5px; font-weight: 600; color: var(--dim); background: var(--bg-3); border: 1px solid var(--line); border-bottom: none; border-radius: 8px 8px 0 0; padding: 5px 10px; }
