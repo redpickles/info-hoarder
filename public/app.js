@@ -365,6 +365,23 @@ async function openSettings() {
   state.settings = settings;
   $('#modal').innerHTML = settingsHtml(providers, settings);
   $('#modal').classList.remove('hidden');
+  // The readout under the Reasoning budget slider follows the slider as it is dragged.
+  const sld = $('#modal #s-reason');
+  const readout = $('#modal #reason-read');
+  if (sld && readout) {
+    const paint = () => { readout.textContent = `${sld.value} tokens — ${reasonNote(Number(sld.value))}`; };
+    paint();
+    sld.addEventListener('input', paint);
+  }
+}
+
+/** Intensity name for the Reasoning budget slider value. */
+function reasonNote(n) {
+  n = Number(n) || 0;
+  if (n <= 0) return 'Disabled (Fastest / Direct Prose)';
+  if (n <= 768) return 'Low (Quick Outline / Good for Dialogue)';
+  if (n <= 2048) return 'Medium (Balanced / Standard Storytelling)';
+  return 'High (Deep Analysis / Intricate Plotting)';
 }
 
 function settingsHtml(providers, settings) {
@@ -400,6 +417,8 @@ function settingsHtml(providers, settings) {
     <div class="row"><label>Max tags</label><input class="line" id="s-maxtags" type="number" min="3" max="20" value="${settings.maxTags}"></div>
     <div class="row"><label>Max page chars</label><input class="line" id="s-maxchars" type="number" min="2000" max="60000" step="1000" value="${settings.maxContentChars}"></div>
     <div class="row"><label>Parallel jobs</label><input class="line" id="s-parallel" type="number" min="1" max="4" value="${settings.maxParallel}"></div>
+    <div class="row"><label>Reasoning budget</label><input class="slider" type="range" id="s-reason" min="0" max="4096" step="256" value="${settings.reasoningBudget ?? 0}"></div>
+    <div class="reason-read" id="reason-read">${settings.reasoningBudget ?? 0} tokens — ${esc(reasonNote(settings.reasoningBudget ?? 0))}</div>
     <div class="row"><label>Data folder</label><input class="line" id="s-data" value="${esc(settings.dataDir || 'data')}" placeholder="data"></div>
 
     ${rows}
@@ -409,6 +428,12 @@ function settingsHtml(providers, settings) {
       <p class="hint">Copy this, then create a bookmark and paste it as the address. Drag it to your bookmarks bar for one-click saving of any page (with your selected text, if any).</p>
       <textarea class="line mono" id="bm-code" rows="3" readonly spellcheck="false">javascript:(function(){var u=location.href,t=document.title,s=document.getSelection().toString();var d=encodeURIComponent(t+'\\n'+u+(s?'\\n\\n'+s:''));location.href='http://localhost:${settings.port}/bookmarklet?d='+d;})()</textarea>
       <div class="spread"><button class="ghost" data-copy-bm>Copy bookmarklet</button><span class="hint">Chrome treats http://localhost as secure, so this works from https pages too.</span></div>
+    </div>
+
+    <div class="d-section">
+      <div class="d-label">Reasoning monitor</div>
+      <p class="hint">Opens a console window that asks the provider the same puzzle twice: reasoning 0 and the current slider value, then prints both token counts and a verdict. Counts jump -> the backend honors the slider; identical counts -> it ignores the parameter (nothing breaks). The server window also logs one <span class="mono">[llm] budget=… reasoning_chars=…</span> line per filing: move the slider, re-file a note, watch the number change.</p>
+      <div class="spread"><button class="ghost" data-probe-reason>Probe reasoning</button></div>
     </div>
 
     <div class="d-section">
@@ -443,6 +468,7 @@ async function saveSettings() {
     maxTags: Number($('#s-maxtags').value),
     maxContentChars: Number($('#s-maxchars').value),
     maxParallel: Number($('#s-parallel').value),
+    reasoningBudget: Number($('#s-reason').value),
     dataDir: $('#s-data').value.trim(),
     providers: collectProviders(),
   };
@@ -485,7 +511,7 @@ function debounce(fn, ms) {
 }
 
 document.addEventListener('click', async (e) => {
-  const t = e.target.closest('[data-id],[data-tag],[data-cat],[data-open],[data-close],[data-x],[data-clear],[data-del],[data-pin],[data-reprocess],[data-copy],[data-copy-bm],[data-save],[data-src],[data-src-update],[data-src-cancel],[data-addtags],[data-rmtag],[data-test],[data-models],[data-save-settings],[data-tab],[data-stop]');
+  const t = e.target.closest('[data-id],[data-tag],[data-cat],[data-open],[data-close],[data-x],[data-clear],[data-del],[data-pin],[data-reprocess],[data-copy],[data-copy-bm],[data-save],[data-src],[data-src-update],[data-src-cancel],[data-addtags],[data-rmtag],[data-test],[data-models],[data-save-settings],[data-probe-reason],[data-tab],[data-stop]');
   if (!t) return;
 
   if ('stop' in t.dataset) return; // source links inside a card: let the browser open them
@@ -581,6 +607,15 @@ document.addEventListener('click', async (e) => {
       const r = await api('/api/providers/test', { method: 'POST', body: JSON.stringify({ provider: t.dataset.test }) });
       out.textContent = `OK · ${r.ms}ms · ${r.model || 'default model'}`;
     } catch (e2) { out.textContent = e2.message; }
+    return;
+  }
+  if ('probeReason' in t.dataset) {
+    try {
+      const out = await api('/api/probe-reason', { method: 'POST', body: '{}' });
+      toast(out.budget > 0
+        ? `Console window opened: comparing reasoning 0 vs ${out.budget} tokens on ${labelOf(out.provider)}.`
+        : `Console window opened: slider is 0, so the probe compares 0 vs 2048 tokens on ${labelOf(out.provider)}.`);
+    } catch (e) { toast(esc(e.message), true, 7000); }
     return;
   }
   if (t.dataset.models) {

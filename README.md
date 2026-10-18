@@ -1,6 +1,6 @@
 # Info Hoarder
 
-**Version 0.1.0.9**
+**Version 0.1.0.10**
 
 Paste a URL, paste a thought, hit save. An LLM reads it, titles it, categorizes it, tags it,
 and files it. Later you type a keyword and it comes back.
@@ -121,8 +121,32 @@ OpenAI-compatible clouds); the app parses JSON out of plain prose otherwise.
 
 Caps live here too: `maxTags` (10 tags per note), `maxKeyPoints` (10 bullets), `maxBodyChars`
 (8192 — longer pastes are stored condensed), `maxContentChars` (14 000 — page text handed to the
-model). `config.local.json` overrides any of them. Restart the server after changing a cap: the
-config is read once at startup.
+model), `reasoningBudget` (0 — thinking tokens the model may spend before its answer). `config
+.local.json` overrides any of them. Restart the server after changing a cap: the config is read
+once at startup.
+
+**Reasoning budget** is the one cap with its own Settings row: a slider, 0–4096 tokens in steps
+of 256, default 0 = disabled ("Disabled (Fastest / Direct Prose)" → Low → Medium → "High (Deep
+Analysis / Intricate Plotting)"). Its value is sent with every provider request as `reasoning_budget`
+at the JSON body's root and inside an `extra_body` block (the OpenAI SDK unwraps `extra_body` to
+root, so both spellings keep working when a client migrates to it). A 0 is sent explicitly, which
+tells backends that know the parameter to skip the thinking phase and answer with prose straight
+away; backends that don't know it ignore it, like every OpenAI-compatible server ignores unknown
+fields. Changing it in Settings saves to `config.local.json` and takes effect immediately — no
+restart.
+The slider additionally drives the knob llama.cpp-family servers actually honor today: `enable_thinking`
+(false/true, root + `extra_body`) with the slider's on/off state, plus `thinking_budget` when up for
+templates that support a cap. Measured 2026-10-18 on `bartowski/FrogNano-4B-2609-GGUF` @ Unsloth Studio:
+`enable_thinking:false` → zero reasoning chars and ~3× faster; every thinking-size knob (slider's own
+budget, `thinking_budget`, `reasoning_effort` low/high) made zero difference — thinking there is on/off
+only, so a raised slider means "thinking on", not "exactly N tokens of thinking".
+
+**How do I know it works?** Settings "Probe reasoning" opens a console window
+(`probe-reason.bat` → `probe-reason.js`) that asks the provider the same puzzle twice — reasoning
+0 and the current slider value, temperature 0 — and prints completion tokens, reasoning characters
+and a verdict: counts jump = the backend honors the slider; counts identical = it ignores the
+parameter. Every LLM call also prints a `[llm] … budget=… completion=… reasoning_chars=…` line in
+the server window, so moving the slider and re-filing a note shows the number changing.
 
 ## Limits worth knowing
 

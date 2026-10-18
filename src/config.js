@@ -65,6 +65,7 @@ export function publicSettings() {
     maxTags: c.maxTags ?? 16,
     maxContentChars: c.maxContentChars ?? 14000,
     maxParallel: c.maxParallel ?? 1,
+    reasoningBudget: Math.max(0, Math.min(4096, Math.round((c.reasoningBudget ?? 0) / 256) * 256)),
     dataDir: String(c.dataDir ?? '').trim() || path.dirname(String(c.db || 'data/notes.db')),
   };
 }

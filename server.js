@@ -1,5 +1,6 @@
 import { createServer } from 'node:http';
 import { readFile, stat } from 'node:fs/promises';
+import { spawn } from 'node:child_process';
 import path from 'node:path';
 import { loadConfig, saveLocal, publicProviders, publicSettings, resolveProvider } from './src/config.js';
 import * as db from './src/db.js';
@@ -215,13 +216,30 @@ async function handle(req, res, url) {
     catch (e) { return bad(res, e.message, 502); }
   }
 
+  // Reasoning monitor: opens a detached console window running probe-reason.bat,
+  // which asks the same puzzle at budget 0 and at the slider value and prints both
+  // token counts + a verdict. The window is the monitor; the API only reports it opened.
+  if (route === '/api/probe-reason' && method === 'POST') {
+    try {
+      spawn('cmd.exe', ['/k', 'probe-reason.bat'], { cwd: ROOT, detached: true, stdio: 'ignore' });
+      const c = loadConfig();
+      return ok(res, { provider: c.defaultProvider, budget: Math.max(0, Math.min(4096, c.reasoningBudget ?? 0)), window: 'opened' });
+    } catch (e) { return bad(res, e.message, 502); }
+  }
+
   if (route === '/api/settings' && method === 'GET') return ok(res, publicSettings());
 
   if (route === '/api/settings' && method === 'POST') {
     const body = await readBody(req);
     const patch = {};
-    for (const k of ['defaultProvider', 'temperature', 'maxTags', 'maxContentChars', 'maxParallel', 'port', 'dataDir']) {
+    for (const k of ['defaultProvider', 'temperature', 'maxTags', 'maxContentChars', 'maxParallel', 'port', 'dataDir', 'reasoningBudget']) {
       if (body[k] !== undefined) patch[k] = body[k];
+    }
+    // Reasoning budget: the Settings slider's grid — 0..4096 tokens in steps of 256.
+    // API callers get clamped and snapped so the readout labels always match the value.
+    if (patch.reasoningBudget !== undefined) {
+      const n = Number(patch.reasoningBudget) || 0;
+      patch.reasoningBudget = Math.max(0, Math.min(4096, Math.round(n / 256) * 256));
     }
     if (Array.isArray(body.providers)) {
       patch.providers = body.providers.map((p) => ({

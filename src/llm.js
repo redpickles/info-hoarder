@@ -1,4 +1,4 @@
-import { resolveProvider } from './config.js';
+import { resolveProvider, loadConfig } from './config.js';
 
 /** Minimal OpenAI-compatible chat client. Works with LM Studio, Unsloth Studio,
  *  the Unsloth cloud API, and anything else that speaks /v1/chat/completions. */
@@ -16,10 +16,27 @@ export async function chat(providerId, messages, opts = {}) {
   if (opts.maxTokens) body.max_tokens = opts.maxTokens;
   if (p.jsonMode) body.response_format = { type: 'json_object' };
 
+  // "Reasoning budget" slider in Settings: 0..4096 tokens, steps of 256, 0 = disabled.
+  // reasoning_budget is the forward-looking spec knob: always sent (0 included = explicit
+  // "skip thinking"), at root and inside extra_body to mirror the OpenAI SDK, which unwraps
+  // extra_body to root for when this client migrates to it. Empirical 2026-10-18 verdict
+  // against FrogNano-4B on Unsloth Studio: it IGNORES reasoning_budget (and thinking_budget
+  // sizes, and reasoning_effort low/high — identical 10,932 reasoning chars for all of them),
+  // but honors enable_thinking as a hard on/off switch (false -> zero reasoning, ~3x faster).
+  // So the slider additionally drives the knob that works today: 0 = enable_thinking false,
+  // 256..4096 = thinking on plus thinking_budget for templates that support a cap. Servers
+  // that don't know a field ignore it, same as every OpenAI-compatible server does.
+  const budget = opts.reasoningBudget ?? loadConfig().reasoningBudget ?? 0;
+  body.reasoning_budget = budget;
+  body.enable_thinking = budget > 0;
+  if (budget > 0) body.thinking_budget = budget;
+  body.extra_body = { reasoning_budget: budget, enable_thinking: budget > 0, ...(budget > 0 ? { thinking_budget: budget } : {}) };
+
   const headers = { 'content-type': 'application/json' };
   if (p.apiKey) headers.authorization = `Bearer ${p.apiKey}`;
 
   let res;
+  const t0 = Date.now();
   try {
     res = await fetch(url, {
       method: 'POST',
@@ -38,11 +55,17 @@ export async function chat(providerId, messages, opts = {}) {
 
   const data = await res.json().catch(() => null);
   const msg = data?.choices?.[0]?.message;
+  const reasoning = typeof msg?.reasoning_content === 'string' ? msg.reasoning_content
+    : typeof msg?.reasoning === 'string' ? msg.reasoning : '';
   let content = msg?.content ?? '';
   // Some local servers put the prose in a reasoning field and leave content empty.
-  if (!content && typeof msg?.reasoning_content === 'string') content = msg.reasoning_content;
+  if (!content && reasoning) content = reasoning;
   if (!content) throw new Error(`Provider "${p.label || p.id}" returned an empty response.`);
-  return { content, provider: p.id, model: data?.model || p.model || '' };
+  const usage = data?.usage ?? null;
+  // Console monitor line: every LLM call prints its budget and reasoning size, so
+  // moving the slider and re-filing a note shows the numbers change in the server window.
+  console.log(`[llm] ${p.label || p.id} budget=${budget} completion=${usage?.completion_tokens ?? '?'} reasoning_chars=${reasoning.length} ${Date.now() - t0}ms`);
+  return { content, provider: p.id, model: data?.model || p.model || '', usage, reasoning_chars: reasoning.length };
 }
 
 export async function listModels(providerId) {
