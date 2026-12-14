@@ -1,15 +1,20 @@
 // probe-reason.js — "is the Reasoning budget slider actually doing anything?"
-// Asks the SAME puzzle twice through the configured provider: once with reasoning
-// budget 0 and once at the slider's value, temperature 0 both times, so the only
-// variable is the budget. Prints both token counts and a verdict. Launched by
-// probe-reason.bat (the Settings "Probe reasoning" button opens that window), or
-// from a terminal: node probe-reason.js [providerId]
+// Asks the SAME puzzle twice through the active LLM connection (Settings): once
+// with reasoning budget 0 and once at the slider's value, temperature 0 both
+// times, so the only variable is the budget. Prints both token counts and a
+// verdict. Launched by probe-reason.bat (the Settings "Probe reasoning" button
+// opens that window), or from a terminal: node probe-reason.js
 import { chat } from './src/llm.js';
-import { loadConfig } from './src/config.js';
+import { loadConfig, activeConnection } from './src/config.js';
 import process from 'node:process';
 
 const cfg = loadConfig();
-const providerId = process.argv[2] || cfg.defaultProvider;
+const conn = activeConnection();
+if (!conn) {
+  console.log('PROBE INCONCLUSIVE: no LLM connection configured.');
+  console.log('(add one in Settings → LLM connection, then run this again)');
+  process.exit(1);
+}
 const slider = Math.max(0, Math.min(4096, Math.round((cfg.reasoningBudget ?? 0) / 256) * 256));
 // Slider at 0: probe the ceiling instead, so a capable backend still shows it CAN think.
 const budgets = slider > 0 ? [0, slider] : [0, 2048];
@@ -21,7 +26,7 @@ const MAXTOKENS = 12000; // generous so thinking does not eat the whole answer; 
 
 async function probe(budget) {
   const started = Date.now();
-  const r = await chat(providerId, [
+  const r = await chat(conn, [
     { role: 'system', content: SYSTEM },
     { role: 'user', content: USER },
   ], { reasoningBudget: budget, temperature: 0, maxTokens: MAXTOKENS, timeoutMs: 300000 });
@@ -35,7 +40,7 @@ function line(r) {
 
 async function main() {
   console.log('Info Hoarder - reasoning probe');
-  console.log(`provider: ${providerId} (${(cfg.providers || []).find((p) => p.id === providerId)?.baseUrl || '?'})`);
+  console.log(`connection: ${conn.name} (${conn.baseUrl})`);
   console.log(`slider value: ${slider}${slider > 0 ? '' : '  (slider is 0 -> probing ceiling 2048 instead)'}`);
   console.log(`same puzzle, temperature 0, budgets ${budgets.join(' vs ')}:\n`);
   const runs = [];
@@ -69,5 +74,5 @@ try {
   await main();
 } catch (e) {
   console.log(`PROBE INCONCLUSIVE: ${e.message}`);
-  console.log('(start the model server first, or pick another provider: node probe-reason.js lmstudio)');
+  console.log('(start the model server first, or switch the active connection in Settings)');
 }

@@ -34,38 +34,48 @@ export function saveLocal(patch) {
   return loadConfig(true);
 }
 
-/** API keys live in config.local.json, which is git-ignored, so secrets stay out of config.json. */
-export function resolveProvider(id) {
+/**
+ * The LLM connection the app files with: the one the Settings panel
+ * (llm-connection-manager plugin) made active, mirrored here by
+ * `POST /api/llm/active` into the git-ignored config.local.json.
+ * Falls back to the old `providers` list (config.json / config.local.json)
+ * so an existing setup keeps working until Settings is used once.
+ * @returns {{ name: string, baseUrl: string, apiKey: string, model: string } | null}
+ */
+export function activeConnection() {
   const c = loadConfig();
+  const llm = c.llm;
+  if (llm && String(llm.baseUrl || '').trim()) {
+    return {
+      name: String(llm.name || '').trim() || 'LLM',
+      baseUrl: String(llm.baseUrl).trim(),
+      apiKey: String(llm.apiKey || ''),
+      model: String(llm.model || ''),
+    };
+  }
   const list = c.providers || [];
-  const p = list.find((x) => x.id === id) || list.find((x) => x.id === c.defaultProvider) || list[0];
-  if (!p) throw new Error('No LLM provider configured. Add one in Settings.');
-  const key = p.apiKey || '';
-  return { ...p, apiKey: key };
-}
-
-export function publicProviders() {
-  const c = loadConfig();
-  return (c.providers || []).map((p) => ({
-    id: p.id,
-    label: p.label,
-    baseUrl: p.baseUrl,
-    model: p.model || '',
-    jsonMode: !!p.jsonMode,
-    hasKey: !!p.apiKey,
-  }));
+  const p = list.find((x) => x.id === c.defaultProvider) || list[0];
+  if (!p) return null;
+  return {
+    name: String(p.label || p.id || ''),
+    baseUrl: String(p.baseUrl || ''),
+    apiKey: String(p.apiKey || ''),
+    model: String(p.model || ''),
+  };
 }
 
 export function publicSettings() {
   const c = loadConfig();
+  const a = activeConnection();
   return {
     port: c.port,
-    defaultProvider: c.defaultProvider,
     temperature: c.temperature ?? 0.2,
     maxTags: c.maxTags ?? 16,
     maxContentChars: c.maxContentChars ?? 14000,
     maxParallel: c.maxParallel ?? 1,
     reasoningBudget: Math.max(0, Math.min(4096, Math.round((c.reasoningBudget ?? 0) / 256) * 256)),
     dataDir: String(c.dataDir ?? '').trim() || path.dirname(String(c.db || 'data/notes.db')),
+    // The key itself is never exposed here — only whether one is set.
+    llm: a ? { name: a.name, baseUrl: a.baseUrl, model: a.model, hasKey: !!a.apiKey } : null,
   };
 }

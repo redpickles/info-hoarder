@@ -3,7 +3,7 @@ import { chat } from './llm.js';
 import { fetchPage } from './fetchpage.js';
 import { promptForNote, promptForUrl, promptForRetag, promptForTags } from './prompts.js';
 import { detectUrls, urlKey, hostOf, titleFromUrl, dedupeTags, truncate, normalizeTag, wordCount, extractJson, textHash, condense } from './util.js';
-import { loadConfig } from './config.js';
+import { loadConfig, activeConnection } from './config.js';
 
 const queue = [];
 let running = 0;
@@ -12,12 +12,11 @@ export function queueStats() {
   return { queued: queue.length, running };
 }
 
-export function capture({ input, provider, hint } = {}) {
+export function capture({ input, hint } = {}) {
   const text = String(input ?? '').trim();
   if (!text) throw new Error('Nothing to save.');
 
   const cfg = loadConfig();
-  const providerId = provider || cfg.defaultProvider;
   const urls = detectUrls(text);
   const prose = text.replace(/\bhttps?:\/\/[^\s<>"'()\[\]]+|\bwww\.[^\s<>"'()\[\]]+/gi, '').trim();
 
@@ -44,7 +43,6 @@ export function capture({ input, provider, hint } = {}) {
         source_url: url,
         source_host: hostOf(url),
         content_hash: key,
-        provider: providerId,
       });
       created.push(id);
     }
@@ -68,7 +66,6 @@ export function capture({ input, provider, hint } = {}) {
       source_url: url,
       source_host: url ? hostOf(url) : '',
       content_hash: key,
-      provider: providerId,
       note: hint || '',
     });
     created.push(id);
@@ -83,14 +80,14 @@ export function enqueue(id) {
   pump();
 }
 
-export function reprocess(id, { provider } = {}) {
+export function reprocess(id) {
   const note = getNote(id);
   if (!note) throw new Error('No such note.');
-  // A retry usually means "the provider you just picked works, use that one".
-  updateNote(id, { status: 'processing', error: null, ...(provider ? { provider } : {}) });
+  // A retry runs against whatever connection is active in Settings right now.
+  updateNote(id, { status: 'processing', error: null });
   queue.push(Number(id));
   pump();
-  return { id: Number(id), provider: provider || note.provider };
+  return { id: Number(id) };
 }
 
 function pump() {
@@ -122,7 +119,12 @@ async function run(id) {
   let note = getNote(id);
   if (!note) return;
 
-  const providerId = note.provider || cfg.defaultProvider;
+  // The active connection from Settings files every note — including retries,
+  // so fixing the connection in Settings is enough to unstick a failed note.
+  const conn = activeConnection();
+  if (!conn || !conn.baseUrl) {
+    throw new Error('No LLM connection configured. Open Settings → LLM connection, add one, then Re-file.');
+  }
   let page = null;
 
   if (note.kind === 'url' && note.source_url) {
@@ -159,7 +161,7 @@ async function run(id) {
       : (note.status === 'ready' && note.title ? promptForRetag(note) : promptForNote(note.body.slice(0, maxChars)));
 
   let prompt = buildPrompt(cfg.maxContentChars);
-  let { content, model } = await chat(providerId, [
+  let { content, model } = await chat(conn, [
     { role: 'system', content: prompt.system },
     { role: 'user', content: prompt.user },
   ], {
@@ -174,7 +176,7 @@ async function run(id) {
   if (!hasFilingFields(parsed) && prompt.user.length > 4000) {
     console.error(`[capture #${id}] LLM answer had no usable JSON; retrying with half the text`);
     prompt = buildPrompt(Math.max(2000, Math.floor(cfg.maxContentChars / 2)));
-    const retry = await chat(providerId, [
+    const retry = await chat(conn, [
       { role: 'system', content: prompt.system },
       { role: 'user', content: prompt.user },
     ], {
@@ -201,7 +203,7 @@ async function run(id) {
     console.error(`[capture #${id}] LLM returned no tags; retrying with a tags-only prompt`);
     const rp = promptForTags({ ...note, title, category, summary });
     try {
-      const retry = await chat(providerId, [
+      const retry = await chat(conn, [
         { role: 'system', content: rp.system },
         { role: 'user', content: rp.user },
       ], {
@@ -227,7 +229,7 @@ async function run(id) {
     summary,
     category,
     key_points: keyPoints,
-    provider: providerId,
+    provider: conn.name || conn.baseUrl,
     model,
     error: null,
     word_count: wordCount(note.body),

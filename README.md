@@ -1,6 +1,6 @@
 # Info Hoarder
 
-**Version 0.1.0.10**
+**Version 0.1.1.0**
 
 Paste a URL, paste a thought, hit save. An LLM reads it, titles it, categorizes it, tags it,
 and files it. Later you type a keyword and it comes back.
@@ -23,13 +23,19 @@ npm start
 
 Port taken? `node server.js --port 9000`, or change `port` in `config.json`.
 
-Then have an LLM server ready:
+Then have an LLM server ready and add it in the app:
 
 - **LM Studio** → Developer tab → Start Server (default `http://localhost:1234/v1`).
 - **Unsloth Studio** → load a model → Settings → API for the port and the `sk-unsloth-…` key
-  (default `http://localhost:8888/v1`). Set the key in Settings inside this app — keys live
-  only in git-ignored `config.local.json`, never in the environment.
-- Any other OpenAI-compatible endpoint works too — add a provider in Settings.
+  (default `http://localhost:8888/v1`).
+- Any other OpenAI-compatible endpoint works too (Ollama, vLLM, llama.cpp, clouds…).
+
+Open **Settings → LLM connection** and add one or more profiles: a name, a base URL, and that
+connection's API key. The circled row is the **active** connection — it files every note. Profiles
+live in your browser (managed by the `llm-connection-manager` plugin in `plugins/`), each keeps its
+own key, and the active one is mirrored to git-ignored `config.local.json` so filings survive
+restarts. Test the connection from the panel; the model dropdown lists what the server offers, or
+type an id when it lists nothing.
 
 ## Using it
 
@@ -77,7 +83,8 @@ Then have an LLM server ready:
 - **Keyboard:** `i` capture · `/` search · `p` clipboard · `Ctrl+Enter` save · `Esc` close.
 - **Bookmarklet** (Settings) saves the current page title + URL + selection in one click.
 - **Terminal:** `npm run save -- "the link"`, `echo "thought" | node cli.js`,
-  `node cli.js find postgres`, `node cli.js tags`; add `--provider lmstudio` to pick a provider.
+  `node cli.js find postgres`, `node cli.js tags`. Captures file with the active connection
+  from Settings.
 - **Export/Import** JSON in Settings. The vault is one file: `data/notes.db` — or your chosen
   data folder (Settings "Data folder"): any path, created with a blank vault if missing, switched
   live. Multiple folders = multiple vaults you can swap between.
@@ -91,8 +98,8 @@ input ─► only a link? ─► fetch page ─► readable text ─► LLM ─�
 ```
 
 A capture is never lost if the LLM or the site fails: the raw text is stored immediately, the
-note is marked `needs a retry`, and **Re-file with LLM** runs it again — using the model you have
-selected in the top bar, so fixing your provider settings is enough to unstick it.
+note is marked `needs a retry`, and **Re-file with LLM** runs it again — against whatever
+connection is active in Settings, so fixing the connection is enough to unstick it.
 
 ## Files
 
@@ -105,29 +112,37 @@ selected in the top bar, so fixing your provider settings is enough to unstick i
 | `src/capture.js` | queue, page fetch, LLM filing, dedupe |
 | `src/fetchpage.js` | readable-text extraction |
 | `src/llm.js` | OpenAI-compatible client + friendly errors |
+| `src/plugins.js` | plugin lookup: `plugins/` vs `plugins-dev/`, highest version wins |
 | `src/prompts.js` | the filing prompts |
+| `plugins/` | the `llm-connection-manager` plugin the Settings panel runs |
 | `public/` | the UI |
-| `config.json` | providers and defaults |
-| `config.local.json` | your keys — created by Settings, git-ignored |
+| `config.json` | defaults (caps, port) |
+| `config.local.json` | your keys + the active LLM connection — created by Settings, git-ignored |
 | `start-info-hoarder.bat` | double-click launcher: starts the server, opens the page |
 | `stop-info-hoarder.bat` | stops the server |
 
 ## Config
 
-`config.json` lists providers (`baseUrl`, `model`, `jsonMode`). Settings writes
-overrides to `config.local.json`. Leave `model` empty to use whatever the server has loaded.
-Turn on **strict JSON mode** only for servers that support `response_format` (LM Studio ≥ 0.5,
-OpenAI-compatible clouds); the app parses JSON out of plain prose otherwise.
+LLM connections are managed by the `llm-connection-manager` plugin in Settings, not by a
+providers list: profiles (name + base URL + per-connection key) live in the browser, and the
+active connection is mirrored to `config.local.json` (git-ignored) so the server can file with
+it after a restart. The old `providers` list in `config.local.json` is still read as a fallback
+until the panel is used once. An existing setup keeps working; new connections are added in the
+panel. The model dropdown lists what the server offers — with `allow-custom-model` you can also
+type an id (servers that list no models, or cloud endpoints with a fixed model id, still work);
+a blank model means "whatever the server has loaded". The panel's **Test connection** proves the
+server is reachable; a listed model is not always a chatable one on servers that only answer for
+their currently loaded model.
 
-Caps live here too: `maxTags` (10 tags per note), `maxKeyPoints` (10 bullets), `maxBodyChars`
-(8192 — longer pastes are stored condensed), `maxContentChars` (14 000 — page text handed to the
-model), `reasoningBudget` (0 — thinking tokens the model may spend before its answer). `config
-.local.json` overrides any of them. Restart the server after changing a cap: the config is read
-once at startup.
+Caps live in `config.json`: `maxTags` (10 tags per note), `maxKeyPoints` (10 bullets),
+`maxBodyChars` (8192 — longer pastes are stored condensed), `maxContentChars` (14 000 — page text
+handed to the model), `reasoningBudget` (0 — thinking tokens the model may spend before its
+answer). `config.local.json` overrides any of them. Restart the server after changing a cap: the
+config is read once at startup.
 
 **Reasoning budget** is the one cap with its own Settings row: a slider, 0–4096 tokens in steps
 of 256, default 0 = disabled ("Disabled (Fastest / Direct Prose)" → Low → Medium → "High (Deep
-Analysis / Intricate Plotting)"). Its value is sent with every provider request as `reasoning_budget`
+Analysis / Intricate Plotting)"). Its value is sent with every request as `reasoning_budget`
 at the JSON body's root and inside an `extra_body` block (the OpenAI SDK unwraps `extra_body` to
 root, so both spellings keep working when a client migrates to it). A 0 is sent explicitly, which
 tells backends that know the parameter to skip the thinking phase and answer with prose straight
@@ -142,7 +157,7 @@ budget, `thinking_budget`, `reasoning_effort` low/high) made zero difference —
 only, so a raised slider means "thinking on", not "exactly N tokens of thinking".
 
 **How do I know it works?** Settings "Probe reasoning" opens a console window
-(`probe-reason.bat` → `probe-reason.js`) that asks the provider the same puzzle twice — reasoning
+(`probe-reason.bat` → `probe-reason.js`) that asks the active connection the same puzzle twice — reasoning
 0 and the current slider value, temperature 0 — and prints completion tokens, reasoning characters
 and a verdict: counts jump = the backend honors the slider; counts identical = it ignores the
 parameter. Every LLM call also prints a `[llm] … budget=… completion=… reasoning_chars=…` line in

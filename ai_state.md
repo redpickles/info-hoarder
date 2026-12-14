@@ -1,56 +1,45 @@
 # AI Project State
 
 ## Project Overview
-- Personal "info hoarder" vault (Windows, one user): paste a URL or a thought → an LLM files it (title, category, ≤10 tags, summary, 10 key points) into a local vault; you get it back by typing keywords.
-- The vault is one SQLite file, `data/notes.db` (Settings "Data folder" switches vaults live). Server binds `127.0.0.1:8787` only — personal tool, never hosted. `data/` and `config.local.json` are git-ignored.
+- Personal "info hoarder" vault (Windows, one user): paste a URL or a thought → an LLM files it (title, category, ≤10 tags, summary, 10 key points); search it back by keywords.
+- Vault is one SQLite file `data/notes.db` (Settings "Data folder" switches vaults live). Server binds `127.0.0.1:8787` only. `data/` + `config.local.json` are git-ignored.
 
 ## Stack & Architecture
-- Node ≥22.5 (running 24.21), zero npm deps: built-in `node:sqlite` (WAL, FTS5 + triggers) and global `fetch`. UI hand-rolled in `public/`; module map and capture flow are in README.
-- Entrypoints: `server.js` (HTTP API + static UI, `npm start`) · `cli.js` (save/find/tags over HTTP; `INFOHOARDER_URL` overrides base) · `start-info-hoarder.bat` / `stop-info-hoarder.bat`.
-- Config: `config.json` (committed defaults) ← `config.local.json` (git-ignored real values; `saveLocal()` rewrites the whole file, so 4 scalars sit in both as byte-identical no-ops).
+- Node ≥22.5, zero npm deps: `node:sqlite` (WAL, FTS5 + triggers), global `fetch`. UI hand-rolled in `public/` — classic script, no build step. Module map + capture flow in README.
+- Entrypoints: `server.js` (HTTP API + static UI, `npm start`) · `cli.js` (save/find/tags over HTTP) · `probe-reason.js`/`.bat` (reasoning probe) · `start-info-hoarder.bat` / `stop-info-hoarder.bat`.
+- Plugins: `plugins/` (read-only) + optional `plugins-dev/`; `src/plugins.js` picks the highest version (tie → dev), parses `@version` without executing, cached. Server serves `GET /plugins/<name>/<file>`; app.js dynamic-imports the `llm-connection-manager` ES module.
+- Config: `config.json` (committed defaults) ← `config.local.json` (git-ignored; `saveLocal()` merges patches and force-reloads config).
 
 ## Status & Constraints
-- Vault has 19 notes (ids to 20); note #5 is `status: failed` (provider unreachable) — filing intact, UI offers "Re-file with LLM".
-- A server IS running on 8787 now (started during the reasoning-budget session, carries the new code); the user's earlier window was killed for the restart. Stop via `stop-info-hoarder.bat` or the listener-kill ritual.
-- Never break: a capture is never lost (raw text stored before the LLM runs; LLM failure → `failed` + retry; page-fetch failure keeps the link `ready` with the error in the summary). Startup `db.requeueStale()` re-queues notes stuck `processing`.
-- Caps live in `config.json` (values in README); `maxKeyPoints` and `maxBodyChars` are not exposed in Settings; `reasoningBudget` is (Settings slider row). Never edit `config.local.json` values (keys, baseUrls) without approval.
-- Provider `unsloth` @ `http://10.0.0.61:8888/v1` was DOWN on 2026-10-14; **2026-10-18: confirmed UP**, and user swapped loaded models mid-session (FrogNano-4B ↔ Gemma4-12B-QAT). Measured on BOTH models, identical behavior: `enable_thinking:false` (slider 0) → 0 reasoning chars; ANY nonzero slider → thinking ON and every size knob ignored (`thinking_budget` 256–4096, `reasoning_effort` low/med/high all → ~10–12k reasoning chars, runs hit max_tokens cap). Gemma4 is ~2× more verbose (12k-token budget = 277s capped run) — with a nonzero slider, filings get slow on it.
+- v0.1.1.0 (LLM connection manager) implemented + verified, **uncommitted**. HEAD `f5e25f4`. `plugins/` + `src/plugins.js` untracked.
+- Server restarted on 8787 with the new code; config is cached → restart after any change.
+- Never break: raw text is stored before the LLM runs; LLM failure → `failed` + "Re-file with LLM"; page-fetch failure keeps the link `ready` with the error in the summary. `db.requeueStale()` at startup re-queues stuck notes.
+- Caps live in `config.json`; `maxKeyPoints`/`maxBodyChars` not in Settings. Never edit `config.local.json` values without approval.
+- Unsloth server measured 2026-10-18: slider 0 → thinking off; any nonzero slider → thinking on, size knobs ignored (~10–12k reasoning chars). baseUrl is `http://127.0.0.1:8888/v1`.
 
 ## Decisions & Gotchas
-- Dedupe: url notes hash `urlKey` (`src/util.js` L77 — strips `www.` and `utm_`/`fbclid` junk), prose hashes `textHash`; re-paste bumps `saved_count`.
-- Key points: one LLM pass with the summary, from source text (never the summary). Budget mirrors `maxTags` — config key + prompt rule + `capture.js` slice cap, no display cap in `public/app.js`. "up to 10" was only a ceiling (the 4B model returned 7), so RULES now demand "10 bullets … never pad, never repeat another bullet" — still untested on a real filing.
-- `maxBodyChars` is a ceiling, not a target: shorter text is stored verbatim with no ` […]`. It lives in `config.json`, never local (local has no such key).
-- `loadConfig()` caches (`let cfg = null`) → restart for any config/code change: kill the port-8787 listener (`Get-NetTCPConnection -LocalPort 8787 -State Listen` → `Stop-Process`), then relaunch `start-info-hoarder.bat` (it self-skips while a listener exists).
-- PATCH whitelist `server.js` L187-194 = title/summary/body/category/source_url/pinned/key_points/tags + `source_host`/`source_title`/`site_name` (added this session); no `status`/`error`, so a `failed` flag clears only on the next successful re-file.
-- Source link: state read from `data-src-has="1"`, never the label (a bare attribute reads back as `''`, falsy). The box is absent from the DOM until clicked; clicking swaps the `.d-src` line in place for `.d-srcedit` (input prefilled from `data-src-url` + `Update`/`Cancel`). `Update` normalises a missing scheme to `https://` and clears `source_host`/`source_title`/`site_name`; empty box: `Edit` clears, `Add` refuses with a toast. `Cancel` sends no request and re-renders from the server.
-- Filed-card celebration: trigger is a queue diff in `pollQueue` — an id in `/api/queue` last poll (`state.wasPending`) but absent now just finished (`findPending` selects `status IN ('processing','failed')`, so processing → failed never lights up). `cardHtml` adds class `filed` only while `status === 'ready'` AND `Date.now() - filedAt < 8000` (covers `findPending`'s `LIMIT 50`). The list is rebuilt with `innerHTML`, so an inline `animation-delay:-<elapsed>ms` resumes the same run. CSS `.card.filed { animation: filed-flicker 8s linear 1 }`: white `rgba(255,255,255,a)` stops at uneven offsets over 0→37.5% (3s), then one stop at 100% back to `--line` #2e333b; `border-color` only, no box-shadow.
-- Detail panel: `.detail` width `min(920px, 96vw)` — don't add another auto-scale mechanism. Summary/Key points are a tab strip (one visible at a time); the summary textarea stays in the DOM while hidden so Edit and the `change` autosave still read `.value`. `fitSummary()` must run AFTER `#detail` loses `hidden`, else it measures `scrollHeight = 0` and pins the box to 2px.
-- Version lockstep: README line 3 and `package.json` bump together. Commit convention: subject `v<version> <summary>`, body = bulleted file-level changes, ASCII `->`. HEAD `bd69b3e v0.1.0.9 docs: ai_state.md refreshed` (last code release `0e5dd14 v0.1.0.9 Filing-complete card glow`); README/package.json now at unreleased 0.1.0.10.
-- API shapes: `GET /api/notes/<id>` returns the note directly (not wrapped); `GET /api/notes` returns `{total, items, parsed}` and omits `body`/`raw_input`. A hand-written PATCH must send `content-type: application/json` or `readBody` treats it as form data and silently no-ops with a 200.
-- Reasoning budget plumbing: config key `reasoningBudget` (0–4096, steps 256, default 0) → Settings `input.slider` type=range `#s-reason` with `#reason-read` text below (`reasonNote()` bands: 0 Disabled, 256–768 Low, 1024–2048 Medium, 2304–4096 High); readout re-paints on drag via `input`-event listener wired in `openSettings`. `server.js` POST `/api/settings` whitelist has it, clamped+snapped server-side. `llm.js chat()` injects `reasoning_budget` root + `extra_body.reasoning_budget` on EVERY request (0 = explicit no-thinking). `saveLocal()` force-reloads config → slider needs no restart.
-- Reasoning monitor: `probe-reason.js` (root entrypoint) + `probe-reason.bat` = same puzzle, budget 0 vs slider (slider 0 → probes ceiling 2048), temperature 0, prints completion/reasoning_chars + VERDICT (thinking AT BUDGET 0 = backend ignores slider; thinking only high = works; token jump = works; near-equal = ignored); unreachable provider → "PROBE INCONCLUSIVE" (chat's friendly hint). maxTokens 12000, runs capped there get "(capped)" tag. `server.js` POST `/api/probe-reason` spawns `cmd /k probe-reason.bat` detached in ROOT (first use of `node:child_process`). Settings button `data-probe-reason` → toast naming provider + budgets. `llm.js chat()` now returns `usage` + `reasoning_chars` and logs `[llm] budget=… completion=… reasoning_chars=… ms` per call — the server window doubles as a live monitor (re-file a note after moving the slider). `ping()`/providers-test now log the line too — harmless.
-- Browser tests: a tab does NOT hot-reload `style.css`/`app.js`; `boot()` is async (wait ~1300ms); `getComputedStyle` in the same frame as a height change returns the transition start value — wait ≥400ms.
+- LLM connection (v0.1.1.0): no provider list. `activeConnection()` returns `{name, baseUrl, apiKey, model}` from the `llm` key, falling back to legacy `providers` until Settings is used once. Settings mounts the plugin (`storage-prefix="infohoarder"`, `proxy-url="/api/llm/models"`, `allow-custom-model`, `show-model`); profiles live in browser localStorage; the plugin's `llm-connection-manager` event pushes the active connection to `POST /api/llm/active`, mirrored into config.local.json (merge preserves legacy providers).
+- First-run seeding: `maybeSeedConnection()` writes `<prefix>.connections` directly (one profile from `GET /api/llm/active`), keeping the old label; legacy `base_url`/`api_key` keys are read only when `connections` is absent. Non-2xx reads as "not connected" → `/api/llm/models` answers 502 `{models:[]}` on failure.
+- `chat(conn, messages, opts)` takes the connection object; no jsonMode/response_format (prompts demand JSON-only, `extractJson` lenient); `ping()` removed. `capture({input, hint})` resolves the active connection at run time; on success stores `conn.name || conn.baseUrl` in the note's `provider` column.
+- Removed: `/api/providers`, `/api/models`, `/api/providers/test`; settings POST lost `defaultProvider`/`providers`; cli `--provider`; probe-reason uses `activeConnection()`.
+- Dedupe: url notes hash `urlKey` (strips `www.`/utm_/fbclid), prose hashes `textHash`; re-paste bumps `saved_count`.
+- Key points: one LLM pass from source text (never the summary); budget mirrors `maxTags`. `maxBodyChars` is a ceiling, in `config.json` only.
+- PATCH whitelist = note fields + `source_host`/`source_title`/`site_name`; no `status`/`error`, so `failed` clears only on the next successful re-file.
+- Source link: state reads `data-src-has="1"`, not the label.
+- Detail panel `min(920px, 96vw)`; Summary/Key points are tabs; summary textarea stays in DOM while hidden; `fitSummary()` runs AFTER `#detail` un-hides.
+- Version lockstep: README line 3 + `package.json` together. Commit subject `v<version> <summary>`, body = bulleted file-level changes, ASCII `->`.
+- API shapes: `GET /api/notes/<id>` returns the note directly; `GET /api/notes` returns `{total, items, parsed}`; PATCH needs `content-type: application/json` or `readBody` no-ops with 200.
+- Reasoning budget: 0–4096 step 256 (`#s-reason`/`#reason-read`); server clamps/snaps; `chat()` injects `reasoning_budget` + `extra_body`, `enable_thinking = budget>0`, `thinking_budget` when >0; logs `[llm] budget=…` per call.
+- Probe-reason: same puzzle at 0 vs slider (slider 0 → ceiling 2048), temp 0, prints verdict; unreachable → "PROBE INCONCLUSIVE". `/api/probe-reason` spawns the bat detached.
+- Browser tests: tabs don't hot-reload CSS/JS; `boot()` async (~1300ms); wait ≥400ms after height changes. PowerShell curl mangles JSON — POST via body file.
 
 ## Latest Session Delta
-Reasoning budget feature (v0.1.0.10, uncommitted):
-- `config.json` gained `reasoningBudget: 0`; README + `package.json` bumped 0.1.0.9 -> 0.1.0.10 (not yet committed).
-- `config.js publicSettings()` gained `reasoningBudget` (snapped 0–4096 step 256); `server.js` POST `/api/settings` whitelist + clamp/snap for it.
-- `llm.js`: imports `loadConfig`; `chat()` sends `reasoning_budget` root + `extra_body.reasoning_budget` on every request (0 = explicit no-thinking skip).
-- `app.js`: `reasonNote()` band names; Settings row `<input class="slider" type="range" id="s-reason" 0..4096 step 256>` + `#reason-read` line below (re-painted on drag); `saveSettings()` sends `reasoningBudget`.
-- `style.css`: `input.slider` track/thumb styling (webkit + moz pseudos), `.reason-read` dim line.
-- README Config section: `reasoningBudget` cap + "Reasoning budget" paragraph.
-- Reasoning monitor: `probe-reason.js` + `probe-reason.bat` (new root entrypoints); `server.js` + `node:child_process` spawn route `/api/probe-reason`; `app.js` "Probe reasoning" button (`data-probe-reason` in the closest-click list, toast handler, new d-section in Settings); `llm.js` returns `usage`/`reasoning_chars` + `[llm]` console monitor line per call; README "How do I know it works?" paragraph.
-- Monitor verified live 2026-10-18: probe ran twice against the real provider (87s / 163s), `[llm]` line + `usage`/`reasoning_chars` all populated, spawn window opened via `/api/probe-reason`. Verdict logic then corrected: thinking at budget 0 = backend ignores the slider (the honest conclusion here: token counts were equal, both capped, ~14–15k reasoning chars both runs).
-- Two-stage throwaway probe (`probe-think.mjs`/`probe-think2.mjs`, both deleted) on FrogNano-4B found the honored knob: `enable_thinking:false` (root or chat_template_kwargs) AND `reasoning_effort:"none"` → 0 reasoning chars; `thinking_budget` 256/1024/4096 and `reasoning_effort` low/high → byte-identical 10,932 reasoning chars (ignored). `llm.js` now also injects `enable_thinking = budget>0` (root + extra_body) + `thinking_budget` when >0, on every provider (unknown fields ignored per spec). Re-probe with new code CONFIRMED: budget 0 → 0 reasoning chars, 12.3s (was ~10-15k chars at the same prompt); budget 2048 → 12,458 reasoning chars, 64.7s; VERDICT "the slider WORKS".
-
-Previous session (v0.1.0.9):
-- Detail panel widened `min(620px, 96vw)` → `min(920px, 96vw)`; Summary/Key points became a tab strip; summary box auto-fit scrollbar-free (`fitSummary`).
-- `maxKeyPoints: 10` (`config.json` + `capture.js` slice + `prompts.js` RULES); `maxBodyChars` 4096 → 8192.
-- `Edit` → `Save edits`; source line became `Source [Edit]`/`[Add]` with an on-demand box; `server.js` PATCH whitelist gained `source_host`/`source_title`/`site_name`.
-- Filed-complete card animation: queue-diff trigger + `@keyframes filed-flicker` — white flicker, no glow (rainbow and glow dropped after feedback).
-- Docs: README rewritten (tab strip, source box, key points, 8192 cap, "Filing done"); version 0.1.0.8 → 0.1.0.9 in README + `package.json`; the user committed it as `0e5dd14`.
+v0.1.1.0 (uncommitted): built-in LLM connection system replaced by `plugins/llm-connection-manager`.
+- New: `src/plugins.js` + `GET /plugins/<name>/<file>` + `POST /api/llm/models` + `GET/POST /api/llm/active`; reworked `src/config.js`/`src/llm.js`/`src/capture.js`; frontend: `#llm-pick` button, Settings mounts the plugin, event listener mirrors the active connection, seeding keeps the label, CSS theme vars map the plugin onto the app palette; cli/probe/config/README cleaned of provider ids; version → 0.1.1.0.
+- Verified: `node --check` all; live API tests (llm block, active merge, proxy 502, plugin 200); browser test — panel mounts, seeds "Unsloth Studio (local)" with key, active; only error is the expected 502 (model server down).
+- Favicon: `public/favicon.svg` removed, `public/favicon.ico` added; `index.html` icon link updated to `/favicon.ico` (server MIME map already covers `.ico`). Folded into the uncommitted 0.1.1.0 batch — no version bump.
 
 ## Immediate Next Actions
-1. `POST /api/notes/5/reprocess` and verify 10 bullets render and the card flickers on a real pending→ready transition (the provider address `10.0.0.61:8888` was already re-confirmed UP on 2026-10-18 by the reasoning probe).
-2. v0.1.0.10 work (reasoning budget) is staged-dirty but uncommitted; commit per convention (`v0.1.0.10 Reasoning budget slider in Settings`) once the user calls for it.
-3. Awaiting user decision (do not start unprompted): rail-clearing width for 900–1148px viewports; Settings row for `maxKeyPoints`; re-derive the dedupe key on a source edit; skip the no-op PATCH in "Save edits"; wrap long URLs in the source box; reduced-motion gate for the flicker; dead `promptForRetag` branch (`capture.js` L159).
+1. User commits v0.1.1.0 (`v0.1.1.0 LLM connection managed by llm-connection-manager plugin`); add untracked `plugins/` + `src/plugins.js`.
+2. `POST /api/notes/5/reprocess` against a live model server: verify 10-bullet render + card flicker on a real transition.
+3. Awaiting user decision (don't start unprompted): rail-clear width 900–1148px; Settings row `maxKeyPoints`; dedupe re-derive on source edit; skip no-op PATCH; wrap long URLs; reduced-motion flicker gate; dead `promptForRetag` branch.

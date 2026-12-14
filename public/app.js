@@ -4,10 +4,14 @@ const $ = (sel, root = document) => root.querySelector(sel);
 const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
+// localStorage namespace for the llm-connection-manager plugin (keeps its
+// profiles separate from other apps sharing this browser).
+const LCM_PREFIX = 'infohoarder';
+
 const state = {
   q: '', tags: [], cats: [], kinds: [], sort: 'relevance',
   items: [], total: 0, limit: 60,
-  providers: [], provider: '', settings: {},
+  llm: null, pluginReady: false, settings: {},
   tagCloud: [], catsList: [], stats: {},
   openId: null, lastPending: '', tab: 'summary',
   filedAt: {}, wasPending: null,
@@ -50,13 +54,13 @@ async function save() {
   const btn = $('#btn-save');
   btn.disabled = true;
   try {
-    const out = await api('/api/capture', { method: 'POST', body: JSON.stringify({ input, provider: state.provider }) });
+    const out = await api('/api/capture', { method: 'POST', body: JSON.stringify({ input }) });
     box.value = '';
     box.style.height = '';
     const n = out.ids?.length || 0;
     const dup = out.deduped?.length || 0;
     if (n && dup) toast(`Saved ${n} new, ${dup} already in the vault.`);
-    else if (n) toast(out.queued ? `Saved ${n}. Filing with ${labelOf(state.provider)}…` : `Saved ${n}.`);
+    else if (n) toast(out.queued ? `Saved ${n}. Filing with ${esc(state.llm?.name || 'the LLM')}…` : `Saved ${n}.`);
     else if (dup) {
       const d = out.deduped[0];
       toast(`Already saved${d.saved_count > 1 ? ` (${d.saved_count}×)` : ''}: <b>${esc(d.title || d.source_url)}</b> · <a href="#${d.id}" data-open="${d.id}">open</a>`, false, 6000);
@@ -359,11 +363,25 @@ async function pollQueue(force = false) {
 
 // ---------------------------------------------------------------- settings
 
+// The llm-connection-manager plugin ships with the app (served from plugins/ or
+// plugins-dev/ by src/plugins.js) and is imported on demand. If the file is
+// missing, the app still files with whatever connection the server has — the
+// Settings panel just shows a hint instead of the element.
+async function loadPlugin() {
+  try {
+    await import('/plugins/llm-connection-manager/llm-connection-manager.js');
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 async function openSettings() {
-  const [providers, settings] = await Promise.all([api('/api/providers'), api('/api/settings')]);
-  state.providers = providers;
+  const settings = await api('/api/settings');
   state.settings = settings;
-  $('#modal').innerHTML = settingsHtml(providers, settings);
+  state.llm = settings.llm || null;
+  await maybeSeedConnection();
+  $('#modal').innerHTML = settingsHtml(settings);
   $('#modal').classList.remove('hidden');
   // The readout under the Reasoning budget slider follows the slider as it is dragged.
   const sld = $('#modal #s-reason');
@@ -375,6 +393,63 @@ async function openSettings() {
   }
 }
 
+/**
+ * First-run migration: when the browser holds no profiles yet, seed one from
+ * the connection the server already knows (old config providers, mirrored in
+ * config.local.json), so the panel opens with the old setup instead of an
+ * empty list. Writes the plugin's documented <prefix>.connections key
+ * directly (the legacy single-value keys would lose the label), keeping name,
+ * URL and key. Only writes when profiles are empty.
+ */
+async function maybeSeedConnection() {
+  const L = globalThis.LlmConnectionManager;
+  if (!L) return;
+  if (L.readState(LCM_PREFIX).connections.length) return;
+  const full = await api('/api/llm/active').catch(() => null);
+  if (!full?.baseUrl) return;
+  const conn = {
+    id: 'seed-' + Date.now().toString(36),
+    name: full.name || full.baseUrl.replace(/^https?:\/\/([^/]+).*/, '$1'),
+    baseUrl: full.baseUrl,
+    apiKey: full.apiKey || '',
+  };
+  localStorage.setItem(`${LCM_PREFIX}.connections`, JSON.stringify([conn]));
+}
+
+/** Header readout: which connection files the next note (click opens Settings). */
+function renderLlm() {
+  const btn = $('#llm-pick');
+  const l = state.llm;
+  btn.textContent = l?.name ? (l.model ? `${l.name} · ${l.model}` : l.name) : 'No LLM connection';
+  btn.title = l?.baseUrl ? `${l.name} — ${l.baseUrl}\nOpen Settings → LLM connection to change it.` : 'Open Settings → LLM connection';
+}
+
+// The plugin fires one CustomEvent on every state change; the types that alter
+// what the app files with (connections / active / model) are mirrored to the
+// server, which keeps the active connection in the git-ignored config.local.json.
+let lastPush = '';
+async function pushActive(conn, model) {
+  if (!conn?.baseUrl) return;
+  const key = JSON.stringify([conn.name, conn.baseUrl, conn.apiKey, model || '']);
+  if (key === lastPush) return;
+  lastPush = key;
+  try {
+    const out = await api('/api/llm/active', {
+      method: 'POST',
+      body: JSON.stringify({ name: conn.name, baseUrl: conn.baseUrl, apiKey: conn.apiKey || '', model: model || '' }),
+    });
+    state.llm = out.llm;
+    renderLlm();
+  } catch (e) {
+    toast(esc(e.message), true);
+  }
+}
+
+document.addEventListener('llm-connection-manager', (e) => {
+  const { type, activeConnection, model } = e.detail;
+  if (type === 'connections' || type === 'active' || type === 'model') pushActive(activeConnection, model);
+});
+
 /** Intensity name for the Reasoning budget slider value. */
 function reasonNote(n) {
   n = Number(n) || 0;
@@ -384,35 +459,18 @@ function reasonNote(n) {
   return 'High (Deep Analysis / Intricate Plotting)';
 }
 
-function settingsHtml(providers, settings) {
-  const rows = providers.map((p, i) => `
-    <div class="pv" data-pv="${i}">
-      <div class="pv-head">
-        <span class="name">${esc(p.label)}</span>
-        <span class="badge ${p.hasKey ? '' : 'processing'}">${p.hasKey ? 'key ok' : 'no key'}</span>
-        <label class="def hint"><input type="radio" name="defprov" value="${esc(p.id)}" ${p.id === settings.defaultProvider ? 'checked' : ''}> default</label>
-      </div>
-      <div class="grid2">
-        <input class="line" data-p="label" value="${esc(p.label)}" placeholder="label">
-        <input class="line" data-p="baseUrl" value="${esc(p.baseUrl)}" placeholder="http://localhost:1234/v1">
-        <input class="line" data-p="model" value="${esc(p.model)}" placeholder="model id (blank = server default)" list="models-${esc(p.id)}">
-        <datalist id="models-${esc(p.id)}"></datalist>
-        <input class="line" data-p="apiKey" value="${esc(p.apiKey || '')}" placeholder="API key (blank = keep current)">
-      </div>
-      <div class="spread">
-        <label class="hint"><input type="checkbox" data-p="jsonMode" ${p.jsonMode ? 'checked' : ''}> strict JSON mode</label>
-        <span class="grow"></span>
-        <button class="ghost" data-models="${esc(p.id)}">Load models</button>
-        <button class="ghost" data-test="${esc(p.id)}">Test</button>
-        <span class="hint" data-out="${esc(p.id)}"></span>
-      </div>
-    </div>`).join('');
-
+function settingsHtml(settings) {
   return `<div class="sheet">
     <h2>Settings</h2>
-    <p class="lead">Providers are OpenAI-compatible endpoints. The app talks to one of them per capture. Keys saved here go to <span class="mono">config.local.json</span> (git-ignored).</p>
+    <p class="lead">Connections are managed by the <span class="mono">llm-connection-manager</span> plugin. The active connection files every note; keys live in this browser and the active one is mirrored to the git-ignored <span class="mono">config.local.json</span>.</p>
 
-    <div class="row"><label>Default provider</label><b>${esc(settings.defaultProvider)}</b></div>
+    <div class="d-section">
+      <div class="d-label">LLM connection</div>
+      ${state.pluginReady
+        ? `<llm-connection-manager proxy-url="/api/llm/models" storage-prefix="${LCM_PREFIX}" allow-custom-model show-model default-base-url="${esc(settings.llm?.baseUrl || 'http://localhost:11434')}"></llm-connection-manager>`
+        : '<p class="hint">The llm-connection-manager plugin file is missing — filings still use the connection saved on the server.</p>'}
+    </div>
+
     <div class="row"><label>Temperature</label><input class="line" id="s-temp" type="number" step="0.05" min="0" max="1.5" value="${settings.temperature}"></div>
     <div class="row"><label>Max tags</label><input class="line" id="s-maxtags" type="number" min="3" max="20" value="${settings.maxTags}"></div>
     <div class="row"><label>Max page chars</label><input class="line" id="s-maxchars" type="number" min="2000" max="60000" step="1000" value="${settings.maxContentChars}"></div>
@@ -420,8 +478,6 @@ function settingsHtml(providers, settings) {
     <div class="row"><label>Reasoning budget</label><input class="slider" type="range" id="s-reason" min="0" max="4096" step="256" value="${settings.reasoningBudget ?? 0}"></div>
     <div class="reason-read" id="reason-read">${settings.reasoningBudget ?? 0} tokens — ${esc(reasonNote(settings.reasoningBudget ?? 0))}</div>
     <div class="row"><label>Data folder</label><input class="line" id="s-data" value="${esc(settings.dataDir || 'data')}" placeholder="data"></div>
-
-    ${rows}
 
     <div class="d-section">
       <div class="d-label">Bookmarklet</div>
@@ -432,7 +488,7 @@ function settingsHtml(providers, settings) {
 
     <div class="d-section">
       <div class="d-label">Reasoning monitor</div>
-      <p class="hint">Opens a console window that asks the provider the same puzzle twice: reasoning 0 and the current slider value, then prints both token counts and a verdict. Counts jump -> the backend honors the slider; identical counts -> it ignores the parameter (nothing breaks). The server window also logs one <span class="mono">[llm] budget=… reasoning_chars=…</span> line per filing: move the slider, re-file a note, watch the number change.</p>
+      <p class="hint">Opens a console window that asks the active connection the same puzzle twice: reasoning 0 and the current slider value, then prints both token counts and a verdict. Counts jump -> the backend honors the slider; identical counts -> it ignores the parameter (nothing breaks). The server window also logs one <span class="mono">[llm] budget=… reasoning_chars=…</span> line per filing: move the slider, re-file a note, watch the number change.</p>
       <div class="spread"><button class="ghost" data-probe-reason>Probe reasoning</button></div>
     </div>
 
@@ -449,49 +505,23 @@ function settingsHtml(providers, settings) {
   </div>`;
 }
 
-function collectProviders() {
-  return $$('#modal .pv').map((el) => ({
-    id: state.providers[Number(el.dataset.pv)].id,
-    label: el.querySelector('[data-p=label]').value.trim(),
-    baseUrl: el.querySelector('[data-p=baseUrl]').value.trim(),
-    model: el.querySelector('[data-p=model]').value.trim(),
-    apiKey: el.querySelector('[data-p=apiKey]').value.trim(),
-    jsonMode: el.querySelector('[data-p=jsonMode]').checked,
-  }));
-}
-
 async function saveSettings() {
-  const defRadio = $('#modal input[name=defprov]:checked');
   const body = {
-    defaultProvider: defRadio ? defRadio.value : state.settings.defaultProvider,
     temperature: Number($('#s-temp').value),
     maxTags: Number($('#s-maxtags').value),
     maxContentChars: Number($('#s-maxchars').value),
     maxParallel: Number($('#s-parallel').value),
     reasoningBudget: Number($('#s-reason').value),
     dataDir: $('#s-data').value.trim(),
-    providers: collectProviders(),
   };
   try {
     const out = await api('/api/settings', { method: 'POST', body: JSON.stringify(body) });
-    state.providers = out.providers;
     state.settings = out.settings;
-    await loadProviders();
+    state.llm = out.settings.llm || null;
+    renderLlm();
     toast(out.switched ? `Settings saved — vault switched to ${out.settings.dataDir} (created if new).` : 'Settings saved.');
     $('#modal').classList.add('hidden');
   } catch (e) { toast(esc(e.message), true, 7000); }
-}
-
-async function loadProviders() {
-  state.providers = await api('/api/providers');
-  const sel = $('#provider');
-  sel.innerHTML = state.providers.map((p) => `<option value="${esc(p.id)}"${p.id === state.settings.defaultProvider ? ' selected' : ''}>${esc(p.label)}</option>`).join('');
-  if (!state.provider) state.provider = state.settings.defaultProvider;
-  sel.value = state.provider;
-}
-
-function labelOf(id) {
-  return state.providers.find((p) => p.id === id)?.label || id;
 }
 
 // ---------------------------------------------------------------- events
@@ -511,7 +541,7 @@ function debounce(fn, ms) {
 }
 
 document.addEventListener('click', async (e) => {
-  const t = e.target.closest('[data-id],[data-tag],[data-cat],[data-open],[data-close],[data-x],[data-clear],[data-del],[data-pin],[data-reprocess],[data-copy],[data-copy-bm],[data-save],[data-src],[data-src-update],[data-src-cancel],[data-addtags],[data-rmtag],[data-test],[data-models],[data-save-settings],[data-probe-reason],[data-tab],[data-stop]');
+  const t = e.target.closest('[data-id],[data-tag],[data-cat],[data-open],[data-close],[data-x],[data-clear],[data-del],[data-pin],[data-reprocess],[data-copy],[data-copy-bm],[data-save],[data-src],[data-src-update],[data-src-cancel],[data-addtags],[data-rmtag],[data-save-settings],[data-probe-reason],[data-tab],[data-stop]');
   if (!t) return;
 
   if ('stop' in t.dataset) return; // source links inside a card: let the browser open them
@@ -534,8 +564,8 @@ document.addEventListener('click', async (e) => {
   }
   if (t.dataset.pin) { await api(`/api/notes/${t.dataset.pin}/pin`, { method: 'POST', body: '{}' }); openDetail(t.dataset.pin); return loadList(); }
   if (t.dataset.reprocess) {
-    await api(`/api/notes/${t.dataset.reprocess}/reprocess`, { method: 'POST', body: JSON.stringify({ provider: state.provider }) });
-    toast(`Re-filing with ${esc(labelOf(state.provider))}…`);
+    await api(`/api/notes/${t.dataset.reprocess}/reprocess`, { method: 'POST', body: '{}' });
+    toast(`Re-filing with ${esc(state.llm?.name || 'the LLM')}…`);
     pollQueue(true);
     return;
   }
@@ -600,33 +630,14 @@ document.addEventListener('click', async (e) => {
     openDetail(t.dataset.srcCancel); // re-render from the server: box gone, original link back
     return;
   }
-  if (t.dataset.test) {
-    const out = $(`[data-out="${t.dataset.test}"]`);
-    out.textContent = 'testing…';
-    try {
-      const r = await api('/api/providers/test', { method: 'POST', body: JSON.stringify({ provider: t.dataset.test }) });
-      out.textContent = `OK · ${r.ms}ms · ${r.model || 'default model'}`;
-    } catch (e2) { out.textContent = e2.message; }
-    return;
-  }
   if ('probeReason' in t.dataset) {
     try {
       const out = await api('/api/probe-reason', { method: 'POST', body: '{}' });
+      const on = out.provider ? ` on ${esc(out.provider)}` : '';
       toast(out.budget > 0
-        ? `Console window opened: comparing reasoning 0 vs ${out.budget} tokens on ${labelOf(out.provider)}.`
-        : `Console window opened: slider is 0, so the probe compares 0 vs 2048 tokens on ${labelOf(out.provider)}.`);
+        ? `Console window opened: comparing reasoning 0 vs ${out.budget} tokens${on}.`
+        : `Console window opened: slider is 0, so the probe compares 0 vs 2048 tokens${on}.`);
     } catch (e) { toast(esc(e.message), true, 7000); }
-    return;
-  }
-  if (t.dataset.models) {
-    const out = $(`[data-out="${t.dataset.models}"]`);
-    out.textContent = 'loading models…';
-    try {
-      const r = await api('/api/models?provider=' + encodeURIComponent(t.dataset.models));
-      const dl = $(`#models-${t.dataset.models}`);
-      dl.innerHTML = r.models.map((m) => `<option value="${esc(m)}">`).join('');
-      out.textContent = `${r.models.length} loaded model(s)`;
-    } catch (e2) { out.textContent = e2.message; }
     return;
   }
   if ('saveSettings' in t.dataset) return saveSettings();
@@ -635,7 +646,7 @@ document.addEventListener('click', async (e) => {
 $('#btn-save').addEventListener('click', save);
 $('#btn-clip').addEventListener('click', pasteClipboard);
 $('#btn-settings').addEventListener('click', openSettings);
-$('#provider').addEventListener('change', (e) => { state.provider = e.target.value; });
+$('#llm-pick').addEventListener('click', openSettings);
 $('#sort').addEventListener('change', (e) => { state.sort = e.target.value; loadList(); });
 $('#tagfilter').addEventListener('input', renderRails);
 $('#input').addEventListener('input', debounce(markUrl, 120));
@@ -692,8 +703,9 @@ document.addEventListener('click', (e) => {
 
 async function boot() {
   state.settings = await api('/api/settings');
-  state.provider = state.settings.defaultProvider;
-  await loadProviders();
+  state.llm = state.settings.llm || null;
+  renderLlm();
+  state.pluginReady = await loadPlugin();
   await loadList();
   loadTags();
   pollQueue(true);

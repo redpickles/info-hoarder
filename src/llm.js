@@ -1,20 +1,22 @@
-import { resolveProvider, loadConfig } from './config.js';
+import { loadConfig } from './config.js';
 
 /** Minimal OpenAI-compatible chat client. Works with LM Studio, Unsloth Studio,
- *  the Unsloth cloud API, and anything else that speaks /v1/chat/completions. */
-export async function chat(providerId, messages, opts = {}) {
-  const p = typeof providerId === 'object' ? providerId : resolveProvider(providerId);
-  if (!p.baseUrl) throw new Error(`Provider "${p.id}" has no baseUrl.`);
-  const url = p.baseUrl.replace(/\/+$/, '') + '/chat/completions';
+ *  the Unsloth cloud API, and anything else that speaks /v1/chat/completions.
+ *  `conn` is the active connection from the Settings panel (llm-connection-manager):
+ *  { name, baseUrl, apiKey, model }. */
+export async function chat(conn, messages, opts = {}) {
+  if (!conn || !conn.baseUrl) {
+    throw new Error('No LLM connection configured. Open Settings → LLM connection and add one.');
+  }
+  const url = conn.baseUrl.replace(/\/+$/, '') + '/chat/completions';
 
   const body = {
     messages,
     temperature: opts.temperature ?? 0.2,
     stream: false,
   };
-  if (p.model) body.model = p.model;
+  if (conn.model) body.model = conn.model;
   if (opts.maxTokens) body.max_tokens = opts.maxTokens;
-  if (p.jsonMode) body.response_format = { type: 'json_object' };
 
   // "Reasoning budget" slider in Settings: 0..4096 tokens, steps of 256, 0 = disabled.
   // reasoning_budget is the forward-looking spec knob: always sent (0 included = explicit
@@ -33,7 +35,7 @@ export async function chat(providerId, messages, opts = {}) {
   body.extra_body = { reasoning_budget: budget, enable_thinking: budget > 0, ...(budget > 0 ? { thinking_budget: budget } : {}) };
 
   const headers = { 'content-type': 'application/json' };
-  if (p.apiKey) headers.authorization = `Bearer ${p.apiKey}`;
+  if (conn.apiKey) headers.authorization = `Bearer ${conn.apiKey}`;
 
   let res;
   const t0 = Date.now();
@@ -45,12 +47,12 @@ export async function chat(providerId, messages, opts = {}) {
       signal: AbortSignal.timeout(opts.timeoutMs ?? 180000),
     });
   } catch (e) {
-    throw new Error(hint(e, p));
+    throw new Error(hint(e, conn));
   }
 
   if (!res.ok) {
     const raw = await res.text().catch(() => '');
-    throw new Error(hintStatus(res.status, raw, p));
+    throw new Error(hintStatus(res.status, raw, conn));
   }
 
   const data = await res.json().catch(() => null);
@@ -60,43 +62,61 @@ export async function chat(providerId, messages, opts = {}) {
   let content = msg?.content ?? '';
   // Some local servers put the prose in a reasoning field and leave content empty.
   if (!content && reasoning) content = reasoning;
-  if (!content) throw new Error(`Provider "${p.label || p.id}" returned an empty response.`);
+  if (!content) throw new Error(`Connection "${conn.name || conn.baseUrl}" returned an empty response.`);
   const usage = data?.usage ?? null;
   // Console monitor line: every LLM call prints its budget and reasoning size, so
   // moving the slider and re-filing a note shows the numbers change in the server window.
-  console.log(`[llm] ${p.label || p.id} budget=${budget} completion=${usage?.completion_tokens ?? '?'} reasoning_chars=${reasoning.length} ${Date.now() - t0}ms`);
-  return { content, provider: p.id, model: data?.model || p.model || '', usage, reasoning_chars: reasoning.length };
+  console.log(`[llm] ${conn.name || conn.baseUrl} budget=${budget} completion=${usage?.completion_tokens ?? '?'} reasoning_chars=${reasoning.length} ${Date.now() - t0}ms`);
+  return { content, model: data?.model || conn.model || '', usage, reasoning_chars: reasoning.length };
 }
 
-export async function listModels(providerId) {
-  const p = resolveProvider(providerId);
+// Model-list URL rule, identical to the llm-connection-manager plugin: a base
+// URL may end in /v1 already; trailing slashes are stripped first.
+function modelsUrl(baseUrl) {
+  const base = baseUrl.trim().replace(/\/+$/, '');
+  return base.endsWith('/v1') ? `${base}/models` : `${base}/v1/models`;
+}
+
+// Lenient model-id extraction — the same shapes the plugin accepts: OpenAI's
+// {data:[{id}]}, Ollama's {models:[{name}]}, {models:["id"]}, bare arrays of
+// strings or objects. A reachable server that silently yields an empty list is
+// the "connected but no model id" trap, so be generous about the shape.
+function extractModels(data) {
+  let entries = [];
+  if (Array.isArray(data)) entries = data;
+  else if (data && typeof data === 'object') {
+    if (Array.isArray(data.data)) entries = data.data;
+    else if (Array.isArray(data.models)) entries = data.models;
+  }
+  const ids = [];
+  for (const entry of entries) {
+    if (typeof entry === 'string') { if (entry) ids.push(entry); }
+    else if (entry && typeof entry === 'object') {
+      if (typeof entry.id === 'string' && entry.id) ids.push(entry.id);
+      else if (typeof entry.name === 'string' && entry.name) ids.push(entry.name);
+    }
+  }
+  return [...new Set(ids)].sort();
+}
+
+/** List the models a server offers, for the Settings panel's proxy route. */
+export async function listModels(baseUrl, apiKey = '') {
+  const base = String(baseUrl || '').trim();
+  if (!base) throw new Error('Missing base URL.');
   const headers = { accept: 'application/json' };
-  if (p.apiKey) headers.authorization = `Bearer ${p.apiKey}`;
+  if (apiKey) headers.authorization = `Bearer ${apiKey}`;
   let res;
   try {
-    res = await fetch(p.baseUrl.replace(/\/+$/, '') + '/models', {
-      headers,
-      signal: AbortSignal.timeout(15000),
-    });
+    res = await fetch(modelsUrl(base), { headers, signal: AbortSignal.timeout(15000) });
   } catch (e) {
-    throw new Error(hint(e, p));
+    throw new Error(hint(e, { baseUrl: base }));
   }
-  if (!res.ok) throw new Error(hintStatus(res.status, await res.text().catch(() => ''), p));
-  const data = await res.json().catch(() => null);
-  const list = Array.isArray(data?.data) ? data.data : Array.isArray(data?.models) ? data.models : [];
-  return list.map((m) => (typeof m === 'string' ? m : m.id || m.name)).filter(Boolean);
-}
-
-export async function ping(providerId) {
-  const started = Date.now();
-  const { content, model } = await chat(providerId, [
-    { role: 'user', content: 'Reply with exactly: OK' },
-  ], { temperature: 0, maxTokens: 16, timeoutMs: 45000 });
-  return { ok: true, ms: Date.now() - started, model, sample: content.slice(0, 80) };
+  if (!res.ok) throw new Error(hintStatus(res.status, await res.text().catch(() => ''), { baseUrl: base }));
+  return extractModels(await res.json().catch(() => null));
 }
 
 function hint(e, p) {
-  const base = `${p.label || p.id} (${p.baseUrl})`;
+  const base = `${p.name || p.baseUrl} (${p.baseUrl})`;
   const msg = e?.cause?.code || e?.message || String(e);
   if (/UND_ERR_CONNECT|ECONNREFUSED|ECONNRESET|ENOTFOUND|EHOSTUNREACH|Failed to fetch/i.test(msg)) {
     return `Cannot reach ${base}. Is the server running and the port right? In LM Studio: Developer → Start Server (default http://localhost:1234/v1). In Unsloth: load a model, then Settings → API for the port and key.`;
@@ -106,7 +126,7 @@ function hint(e, p) {
 }
 
 function hintStatus(status, raw, p) {
-  const base = `${p.label || p.id} (${p.baseUrl})`;
+  const base = `${p.name || p.baseUrl} (${p.baseUrl})`;
   if (status === 401 || status === 403) {
     return `${base} rejected the API key (HTTP ${status}). Set the key in Settings.`;
   }

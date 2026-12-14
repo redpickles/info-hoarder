@@ -2,7 +2,7 @@
 //   node cli.js "the text or link"
 //   echo "some thought" | node cli.js
 //   node cli.js find postgres sizing
-//   node cli.js save https://example.com/article --provider lmstudio
+// Filings run against the active LLM connection set in Settings.
 
 import { loadConfig } from './src/config.js';
 
@@ -10,9 +10,6 @@ const BASE = process.env.INFOHOARDER_URL || `http://localhost:${loadConfig().por
 
 const args = process.argv.slice(2);
 const cmd = ['save', 'find', 'tags'].includes(args[0]) ? args.shift() : 'save';
-
-const providerFlag = args.indexOf('--provider');
-const provider = providerFlag >= 0 ? args.splice(providerFlag, 2)[1] : undefined;
 const text = args.join(' ').trim();
 
 async function readStdin() {
@@ -46,7 +43,7 @@ async function main() {
 
   if (cmd === 'save') {
     if (!input) { console.log('Nothing to save. Use: node cli.js "text or link"'); return; }
-    const out = await post('/api/capture', { input, provider });
+    const out = await post('/api/capture', { input });
     for (const n of out.notes || []) console.log(`saved #${n.id}  ${n.kind}  ${n.title || n.source_url}`);
     for (const d of out.deduped || []) console.log(`already saved #${d.id} (${d.saved_count}×)  ${d.title || d.source_url}`);
     if (out.queued) console.log(`filing ${out.queued} with the LLM…  ${BASE}`);

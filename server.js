@@ -2,12 +2,13 @@ import { createServer } from 'node:http';
 import { readFile, stat } from 'node:fs/promises';
 import { spawn } from 'node:child_process';
 import path from 'node:path';
-import { loadConfig, saveLocal, publicProviders, publicSettings, resolveProvider } from './src/config.js';
+import { loadConfig, saveLocal, publicSettings, activeConnection } from './src/config.js';
 import * as db from './src/db.js';
 import * as search from './src/search.js';
 import * as capture from './src/capture.js';
-import { listModels, ping } from './src/llm.js';
-import { nowIso, dedupeTags, wordCount, textHash } from './src/util.js';
+import { listModels } from './src/llm.js';
+import { resolvePluginDir } from './src/plugins.js';
+import { nowIso, dedupeTags, wordCount, textHash, hostOf } from './src/util.js';
 import { urlKey } from './src/util.js';
 
 const ROOT = path.resolve(import.meta.dirname);
@@ -102,14 +103,31 @@ async function handle(req, res, url) {
     return send(res, 200, html, 'text/html; charset=utf-8');
   }
 
-  if (!route.startsWith('/api/')) return serveStatic(route, res);
+  if (!route.startsWith('/api/')) {
+    // Plugin files are served from the highest-version copy found in plugins/
+    // or plugins-dev/ (see src/plugins.js) — never copied into public/.
+    const pm = route.match(/^\/plugins\/([A-Za-z0-9_-]+)\/([A-Za-z0-9_.-]+)$/);
+    if (pm && method === 'GET') {
+      const dir = resolvePluginDir(pm[1]);
+      if (!dir) return bad(res, 'No such plugin', 404);
+      const abs = path.resolve(dir, pm[2]);
+      if (!abs.startsWith(dir + path.sep)) return bad(res, 'Forbidden', 403);
+      try {
+        const buf = await readFile(abs);
+        return send(res, 200, buf, MIME[path.extname(abs).toLowerCase()] || 'application/octet-stream');
+      } catch {
+        return bad(res, 'Not found', 404);
+      }
+    }
+    return serveStatic(route, res);
+  }
 
   // ---- capture -------------------------------------------------------------
   if (route === '/api/capture' && method === 'POST') {
     const body = await readBody(req);
     const input = body.input ?? body.text ?? body.url ?? body.q;
     try {
-      const out = capture.capture({ input, provider: body.provider, hint: body.hint });
+      const out = capture.capture({ input, hint: body.hint });
       return ok(res, {
         ...out,
         notes: out.ids.map((id) => db.getNote(id)),
@@ -159,9 +177,7 @@ async function handle(req, res, url) {
       }
       if (sub === '/related' && method === 'GET') return ok(res, search.relatedNotes(id));
       if (sub === '/reprocess' && method === 'POST') {
-        const body = await readBody(req);
-        const provider = body?.provider && resolveProvider(body.provider).id === body.provider ? body.provider : null;
-        capture.reprocess(id, { provider });
+        capture.reprocess(id);
         return ok(res, db.getNote(id));
       }
       if (sub === '/pin' && method === 'POST') {
@@ -202,19 +218,45 @@ async function handle(req, res, url) {
     return bad(res, 'Unsupported operation', 400);
   }
 
-  // ---- providers / settings ------------------------------------------------
-  if (route === '/api/providers' && method === 'GET') return ok(res, publicProviders());
-
-  if (route === '/api/models' && method === 'GET') {
-    try { return ok(res, { models: await listModels(url.searchParams.get('provider') || cfg.defaultProvider) }); }
-    catch (e) { return bad(res, e.message, 502); }
-  }
-
-  if (route === '/api/providers/test' && method === 'POST') {
+  // ---- LLM connection (llm-connection-manager plugin) -----------------------
+  // The plugin's proxy contract: POST { baseUrl, apiKey? } -> { models: string[] }.
+  // It runs on this origin, so the browser never needs CORS from the LLM server.
+  // Any non-2xx reads as "not connected", so failures answer 502 with an empty list.
+  if (route === '/api/llm/models' && method === 'POST') {
     const body = await readBody(req);
-    try { return ok(res, await ping(body.provider || cfg.defaultProvider)); }
-    catch (e) { return bad(res, e.message, 502); }
+    const baseUrl = String(body.baseUrl || '').trim();
+    if (!baseUrl) return bad(res, 'Missing base URL.');
+    try {
+      return ok(res, { models: await listModels(baseUrl, String(body.apiKey || '')) });
+    } catch (e) {
+      return send(res, 502, { models: [], error: e.message });
+    }
   }
+
+  // The active connection, mirrored from the browser plugin into the git-ignored
+  // config.local.json so filings keep working across restarts and headless saves.
+  // GET hands back the whole connection (the Settings panel seeds the browser's
+  // first profile from it, key included); POST is what the panel pushes on change.
+  if (route === '/api/llm/active' && method === 'GET') {
+    const c = activeConnection();
+    return ok(res, c || { name: '', baseUrl: '', apiKey: '', model: '' });
+  }
+
+  if (route === '/api/llm/active' && method === 'POST') {
+    const body = await readBody(req);
+    const baseUrl = String(body.baseUrl || '').trim();
+    if (!baseUrl) return bad(res, 'A connection needs a base URL.');
+    const conn = {
+      name: String(body.name || '').trim() || hostOf(baseUrl),
+      baseUrl,
+      apiKey: String(body.apiKey || ''),
+      model: String(body.model || ''),
+    };
+    saveLocal({ llm: conn });
+    return ok(res, { llm: publicSettings().llm });
+  }
+
+  // ---- settings -------------------------------------------------------------
 
   // Reasoning monitor: opens a detached console window running probe-reason.bat,
   // which asks the same puzzle at budget 0 and at the slider value and prints both
@@ -222,8 +264,8 @@ async function handle(req, res, url) {
   if (route === '/api/probe-reason' && method === 'POST') {
     try {
       spawn('cmd.exe', ['/k', 'probe-reason.bat'], { cwd: ROOT, detached: true, stdio: 'ignore' });
-      const c = loadConfig();
-      return ok(res, { provider: c.defaultProvider, budget: Math.max(0, Math.min(4096, c.reasoningBudget ?? 0)), window: 'opened' });
+      const conn = activeConnection();
+      return ok(res, { provider: conn ? conn.name : '', budget: Math.max(0, Math.min(4096, loadConfig().reasoningBudget ?? 0)), window: 'opened' });
     } catch (e) { return bad(res, e.message, 502); }
   }
 
@@ -232,7 +274,7 @@ async function handle(req, res, url) {
   if (route === '/api/settings' && method === 'POST') {
     const body = await readBody(req);
     const patch = {};
-    for (const k of ['defaultProvider', 'temperature', 'maxTags', 'maxContentChars', 'maxParallel', 'port', 'dataDir', 'reasoningBudget']) {
+    for (const k of ['temperature', 'maxTags', 'maxContentChars', 'maxParallel', 'port', 'dataDir', 'reasoningBudget']) {
       if (body[k] !== undefined) patch[k] = body[k];
     }
     // Reasoning budget: the Settings slider's grid — 0..4096 tokens in steps of 256.
@@ -240,20 +282,6 @@ async function handle(req, res, url) {
     if (patch.reasoningBudget !== undefined) {
       const n = Number(patch.reasoningBudget) || 0;
       patch.reasoningBudget = Math.max(0, Math.min(4096, Math.round(n / 256) * 256));
-    }
-    if (Array.isArray(body.providers)) {
-      patch.providers = body.providers.map((p) => ({
-        id: String(p.id), label: String(p.label || p.id), baseUrl: String(p.baseUrl || ''),
-        apiKey: p.apiKey === undefined ? '' : String(p.apiKey),
-        model: String(p.model || ''), jsonMode: !!p.jsonMode,
-      }));
-      // Merge with existing keys when the UI sends empty ones.
-      const existing = loadConfig().providers || [];
-      patch.providers = patch.providers.map((p) => {
-        const old = existing.find((x) => x.id === p.id);
-        if (old && !p.apiKey) p.apiKey = old.apiKey;
-        return p;
-      });
     }
     const beforeDb = dbPath();
     saveLocal(patch);
@@ -263,7 +291,7 @@ async function handle(req, res, url) {
       db.init(afterDb); // vault hot-swap: folder + blank .db are created if missing
       switched = true;
     }
-    return ok(res, { settings: publicSettings(), providers: publicProviders(), db: afterDb, switched });
+    return ok(res, { settings: publicSettings(), db: afterDb, switched });
   }
 
   // ---- import / export -----------------------------------------------------
@@ -294,7 +322,7 @@ async function handle(req, res, url) {
         source_title: n.source_title || '',
         site_name: n.site_name || '',
         content_hash: hash,
-        provider: n.provider || cfg.defaultProvider,
+        provider: n.provider || '',
         status: 'ready',
       });
       db.updateNote(id, {
@@ -339,12 +367,13 @@ const stale = db.requeueStale();
 for (const id of stale) capture.enqueue(id);
 
 createServer(handler).listen(port, '127.0.0.1', () => {
-  const cfg = loadConfig();
-  const provider = resolveProvider(cfg.defaultProvider);
+  const conn = activeConnection();
   console.log('');
   console.log('  Info Hoarder');
   console.log(`  http://localhost:${port}`);
-  console.log(`  LLM: ${provider.label}  ${provider.baseUrl}${provider.model ? '  model=' + provider.model : ''}${provider.apiKey ? '  (key set)' : ''}`);
+  console.log(conn
+    ? `  LLM: ${conn.name}  ${conn.baseUrl}${conn.model ? '  model=' + conn.model : ''}${conn.apiKey ? '  (key set)' : ''}`
+    : '  LLM: not configured — open Settings → LLM connection and add one.');
   console.log(`  DB:  ${dbPath()}`);
   if (stale.length) console.log(`  Re-queued ${stale.length} note(s) left mid-capture.`);
   console.log('');

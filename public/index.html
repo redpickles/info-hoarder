@@ -7,17 +7,14 @@
 <link rel="stylesheet" href="/style.css">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Nanum+Gothic:wght@700&display=swap">
-<link rel="icon" href="/favicon.svg">
+<link rel="icon" href="/favicon.ico">
 </head>
 <body>
 
 <header class="top">
   <div class="brand">Info&nbsp;Hoarder</div>
   <div class="top-right">
-    <label class="provider-pick" title="Which model files the next note">
-      <span>Model</span>
-      <select id="provider"></select>
-    </label>
+    <button id="llm-pick" class="ghost provider-pick" title="LLM connection — managed in Settings">No LLM connection</button>
     <button id="btn-settings" class="ghost">Settings</button>
   </div>
 </header>
