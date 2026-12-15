@@ -1,6 +1,6 @@
 # Info Hoarder
 
-**Version 0.2.0.3**
+**Version 0.2.0.4**
 
 Paste a URL, paste a thought, hit save. An LLM reads it, titles it, categorizes it, tags it,
 and files it. Later you type a keyword and it comes back.

@@ -766,8 +766,19 @@ function debounce(fn, ms) {
   return (...a) => { clearTimeout(t); t = setTimeout(() => fn(...a), ms); };
 }
 
+// Delete confirm: the armed button plus the timeout that disarms it.
+let delArmTimer = null;
+function disarmDelete() {
+  clearTimeout(delArmTimer);
+  delArmTimer = null;
+  const b = document.querySelector('[data-del][data-armed]');
+  if (b) { delete b.dataset.armed; b.textContent = 'Delete'; }
+}
+
 document.addEventListener('click', async (e) => {
   const t = e.target.closest('[data-id],[data-tag],[data-cat],[data-open],[data-close],[data-x],[data-clear],[data-del],[data-pin],[data-reprocess],[data-copy],[data-copy-bm],[data-save],[data-chat],[data-chat-close],[data-chat-send],[data-chat-stop],[data-src],[data-src-update],[data-src-cancel],[data-addtags],[data-rmtag],[data-save-settings],[data-probe-reason],[data-tab],[data-stop]');
+  // Any click outside an armed Delete disarms it (and clears its timeout).
+  if (!(t && t.dataset.del && t.dataset.armed)) disarmDelete();
   if (!t) return;
 
   if ('stop' in t.dataset) return; // source links inside a card: let the browser open them
@@ -782,7 +793,18 @@ document.addEventListener('click', async (e) => {
   if (t.dataset.tab) { state.tab = t.dataset.tab; applyTab(); return; }
 
   if (t.dataset.del) {
-    if (!confirm('Delete this note for good?')) return;
+    // Two-step inline confirm on the button itself: first click arms it
+    // ("Confirm?"), the second deletes. Any other click, or four seconds of
+    // nothing, disarms — no popup to walk the mouse up to.
+    if (!t.dataset.armed) {
+      disarmDelete();
+      t.dataset.armed = '1';
+      t.textContent = 'Confirm?';
+      delArmTimer = setTimeout(disarmDelete, 4000);
+      return;
+    }
+    clearTimeout(delArmTimer);
+    delArmTimer = null;
     await api(`/api/notes/${t.dataset.del}`, { method: 'DELETE' });
     closeDetail();
     toast('Deleted.');
