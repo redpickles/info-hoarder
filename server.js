@@ -239,6 +239,7 @@ async function handle(req, res, url) {
           if (body[k] !== undefined) patch[k] = k === 'pinned' ? !!body[k] : String(body[k]);
         }
         if (body.key_points !== undefined) patch.key_points = Array.isArray(body.key_points) ? body.key_points : [];
+        if (body.discussion_points !== undefined) patch.discussion_points = body.discussion_points ?? null;
         if (body.category !== undefined) patch.category = dedupeTags([body.category], 1)[0] || 'reference';
         if (body.body !== undefined) patch.word_count = wordCount(body.body);
         const updated = db.updateNote(id, patch);
@@ -365,7 +366,7 @@ async function handle(req, res, url) {
       });
       db.updateNote(id, {
         title: n.title || 'Untitled', summary: n.summary || '', category: n.category || 'reference',
-        key_points: n.key_points || [], model: n.model || '', pinned: !!n.pinned,
+        key_points: n.key_points || [], discussion_points: n.discussion_points ?? null, model: n.model || '', pinned: !!n.pinned,
       });
       db.setTags(id, n.tags || []);
       added++;

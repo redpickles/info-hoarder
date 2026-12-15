@@ -71,3 +71,20 @@ ${SCHEMA}`,
     user: `Re-file this note:\n"""\n${body.slice(0, 12000)}\n"""`,
   };
 }
+
+// Narrow "discussion analysis" pass: read the source text for multi-user
+// conversations, debates or comment threads, and return the themes the
+// participants raised with exact supporting quotes, plus the overall consensus.
+// Kept separate from the filing prompt so the two tasks don't dilute each other.
+export function promptForDiscussion(text) {
+  return {
+    system: `You read a text and report the multi-user discussion it contains, for a personal knowledge base. Reply with ONLY this JSON object, nothing else:
+{"present": boolean, "themes": [{"theme": string, "quotes": string[]}], "consensus": string}
+Rules:
+- "present" is true only when the text contains a genuine multi-user conversation, debate or comment thread — two or more distinct participants exchanging views. A single author's article, essay, post or documentation is NOT a discussion: answer exactly {"present": false, "themes": [], "consensus": ""}.
+- When present: list the main themes and arguments the participants raised. For each theme, "theme" is a short label of the point being made or debated, and "quotes" holds the exact supporting words copied verbatim from the participants — quote them word for word, never paraphrase and never invent. Use the participants' own language.
+- "consensus" is a brief Overall Consensus / General Impression: the main takeaway or the sentiment shared by most participants.
+- Keep each theme focused on something actually discussed; do not pad.`,
+    user: `Analyze this text for a discussion:\n"""\n${text}\n"""`,
+  };
+}

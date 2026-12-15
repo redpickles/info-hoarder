@@ -93,6 +93,11 @@ export function init(dbPath) {
   // plain notes their raw paste.
   db.exec(`UPDATE notes SET full_text = CASE WHEN kind = 'url' THEN body ELSE raw_input END WHERE full_text IS NULL`);
 
+  // discussion_points: {present, themes[], consensus} extracted from multi-user
+  // discussions in the source text (JSON object). Added after the first release;
+  // old notes keep NULL until a re-file fills it.
+  try { db.exec('ALTER TABLE notes ADD COLUMN discussion_points TEXT'); } catch { /* column already present */ }
+
   // One chat thread per note (Chat button in the detail panel).
   db.exec(`
     CREATE TABLE IF NOT EXISTS chat_messages (
@@ -123,6 +128,7 @@ function rowToNote(row) {
     ...row,
     tags: parse(row.tags, []),
     key_points: parse(row.key_points, []),
+    discussion_points: parse(row.discussion_points, null),
     pinned: !!row.pinned,
   };
 }
@@ -183,14 +189,17 @@ export function bumpSeen(id) {
 }
 
 export function updateNote(id, patch) {
-  const allowed = ['kind', 'status', 'title', 'summary', 'body', 'full_text', 'category', 'key_points', 'source_url',
+  const allowed = ['kind', 'status', 'title', 'summary', 'body', 'full_text', 'category', 'key_points', 'discussion_points', 'source_url',
     'source_host', 'source_title', 'site_name', 'content_hash', 'provider', 'model', 'error', 'note',
     'word_count', 'pinned', 'last_seen_at'];
   const sets = [], vals = [];
   for (const k of allowed) {
     if (patch[k] !== undefined) {
       sets.push(`${k} = ?`);
-      vals.push(k === 'pinned' ? (patch[k] ? 1 : 0) : (k === 'key_points' ? JSON.stringify(patch[k] ?? []) : patch[k]));
+      vals.push(k === 'pinned' ? (patch[k] ? 1 : 0)
+        : k === 'key_points' ? JSON.stringify(patch[k] ?? [])
+        : k === 'discussion_points' ? JSON.stringify(patch[k] ?? null)
+        : patch[k]);
     }
   }
   if (!sets.length) return getNote(id);

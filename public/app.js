@@ -237,6 +237,19 @@ function detailHtml(n) {
   const points = (n.key_points || []).length
     ? `<ul class="d-points">${n.key_points.map((k) => `<li>${esc(k)}</li>`).join('')}</ul>`
     : '<span class="hint">none</span>';
+  // Discussion Points: themes + verbatim quotes + consensus, or the exact
+  // "No discussions were detected." when the source had no multi-user thread.
+  const disc = n.discussion_points;
+  const hasDiscussion = disc && disc.present && ((disc.themes || []).length > 0 || String(disc.consensus || '').trim());
+  const discussion = !disc
+    ? '<span class="hint">Not analyzed yet.</span>'
+    : !hasDiscussion
+      ? '<span class="hint">No discussions were detected.</span>'
+      : `<div class="d-discuss">${
+          (disc.themes || []).map((t) => `<div class="d-theme">${
+            t.theme ? `<div class="d-theme-title">${esc(t.theme)}</div>` : ''
+          }${(t.quotes || []).map((q) => `<blockquote class="d-quote">${esc(q)}</blockquote>`).join('')}</div>`).join('')
+        }${disc.consensus ? `<div class="d-consensus"><div class="d-label">Overall Consensus / General Impression</div><div class="d-consensus-body">${esc(disc.consensus)}</div></div>` : ''}</div>`;
   const tags = (n.tags || []).map((t) => `<span class="tag on">#${esc(t)}<button data-rmtag="${esc(t)}" data-note="${n.id}" style="border:none;background:none;color:#8fd6ab;cursor:pointer;padding:0 0 0 5px">×</button></span>`).join(' ');
   const related = (n.related || []).map((r) =>
     `<span class="tag" data-open="${r.id}">${esc(r.title || 'Untitled')}<span class="n">${r.shared} shared</span></span>`).join(' ')
@@ -270,11 +283,13 @@ function detailHtml(n) {
       <div class="tabbar">
         <button class="tab" data-tab="summary">Summary</button>
         <button class="tab" data-tab="points">Key points</button>
+        <button class="tab" data-tab="discussion">Discussion points</button>
       </div>
       <div class="tab-body" data-tab="summary">
         <textarea class="line" data-field="summary" rows="8">${esc(n.summary || '')}</textarea>
       </div>
       <div class="tab-body" data-tab="points">${points}</div>
+      <div class="tab-body" data-tab="discussion">${discussion}</div>
     </div>
 
     <div class="d-section">
@@ -323,9 +338,9 @@ function closeDetail() {
   closeChat();
 }
 
-// Summary and Key points are two tabs side by side: only the active one is
-// rendered. The choice is remembered in state, so the next note you open keeps
-// the tab you were reading.
+// Summary, Key points and Discussion points are tabs side by side: only the
+// active one is rendered. The choice is remembered in state, so the next note
+// you open keeps the tab you were reading.
 function applyTab() {
   for (const b of $$('#detail [data-tab]')) b.classList.toggle('on', b.dataset.tab === state.tab);
   fitSummary($('[data-field=summary]'));

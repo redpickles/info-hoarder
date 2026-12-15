@@ -1,6 +1,6 @@
 # Info Hoarder
 
-**Version 0.2.0.6**
+**Version 0.2.0.7**
 
 Paste a URL, paste a thought, hit save. An LLM reads it, titles it, categorizes it, tags it,
 and files it. Later you type a keyword and it comes back.
@@ -66,6 +66,12 @@ type an id when it lists nothing.
   ≤ 140 characters): what the thing is, what it does, versions and dates, numbers, commands, links
   worth keeping. Site chrome and navigation text are skipped. Tunable with `maxKeyPoints` in
   `config.json`; the bullets are generated from the source text, never from the summary.
+- **Discussion points.** A focused second pass reads the source text for multi-user conversations,
+  debates or comment threads. When it finds one, the Discussion Points tab lists the main themes and
+  arguments the participants raised, each backed by exact direct quotes copied verbatim from them, and
+  closes with a brief **Overall Consensus / General Impression** — the takeaway or sentiment most
+  participants share. When the text has no multi-user discussion, the tab shows exactly "No discussions
+  were detected." Notes filed before this feature show "Not analyzed yet" until you re-file them.
 - **Raw input.** The paste — URL or text — is kept in a `raw_input` field, shown in the detail view
   whenever it differs from the filed text (e.g. a link whose page text was fetched). Text longer
   than 8192 characters is stored near-verbatim condensed (cut at a sentence boundary, marked
@@ -81,9 +87,9 @@ type an id when it lists nothing.
   the thread. Threads are stored per note in the vault and reappear when you reopen the chat; each
   reply shows the model used and its generation speed (tok/s) underneath.
 - **Detail panel** slides in on the right, up to 920 px wide (capped at 96% of the window, so it
-  narrows on smaller screens). Summary and Key points sit side by side as tabs: click one to read
-  it, the other hides, and the tab you were last reading is kept for the next note you open. The
-  summary box is always as tall as its text, so it never scrolls inside.
+  narrows on smaller screens). Summary, Key points and Discussion points sit side by side as tabs:
+  click one to read it, the others hide, and the tab you were last reading is kept for the next note
+  you open. The summary box is always as tall as its text, so it never scrolls inside.
 - **Source link.** The detail panel labels the source line `SOURCE [Edit]` when the note has a URL
   and `SOURCE [Add]` when it doesn't. Click it and the URL line turns into an editable box, already
   holding the current link, with `Update` and `Cancel` beside it: `Update` saves what is in the box
@@ -103,9 +109,10 @@ type an id when it lists nothing.
 ## How a capture flows
 
 ```
-input ─► only a link? ─► fetch page ─► readable text ─► LLM ─► {title, category, tags, summary, key points}
-                 └────────────────────────────────────────────► LLM ─► same shape for plain notes
-                                                    └► SQLite + FTS5 index, status: ready
+input ─► only a link? ─► fetch page ─► readable text ─► LLM filing ─► {title, category, tags, summary, key points}
+                 └─────────────────────────────────────────────────► LLM filing ─► same shape for plain notes
+                                └► LLM discussion pass ─► {present, themes[quotes], consensus}
+                                └► SQLite + FTS5 index, status: ready
 ```
 
 A capture is never lost if the LLM or the site fails: the raw text is stored immediately, the
@@ -120,12 +127,12 @@ connection is active in Settings, so fixing the connection is enough to unstick 
 | `cli.js` | terminal save / find / tags (talks to the server) |
 | `src/db.js` | schema, FTS5 index + triggers, tags |
 | `src/search.js` | query language, bm25 ranking, related notes |
-| `src/capture.js` | queue, page fetch, LLM filing, dedupe |
+| `src/capture.js` | queue, page fetch, LLM filing + discussion analysis, dedupe |
 | `src/chat.js` | chat with the LLM about a note: context budget + relevant excerpts, streamed |
 | `src/fetchpage.js` | readable-text extraction |
 | `src/llm.js` | OpenAI-compatible client (streaming + one-shot) + friendly errors |
 | `src/plugins.js` | plugin lookup: `plugins/` vs `plugins-dev/`, highest version wins |
-| `src/prompts.js` | the filing prompts |
+| `src/prompts.js` | the filing and discussion prompts |
 | `plugins/` | the `llm-connection-manager` plugin the Settings panel runs |
 | `public/` | the UI |
 | `config.json` | defaults (caps, port) |

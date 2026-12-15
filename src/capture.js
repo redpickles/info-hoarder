@@ -1,7 +1,7 @@
 import { createNote, updateNote, setTags, findByHash, bumpSeen, getNote, tagsFor } from './db.js';
 import { chat } from './llm.js';
 import { fetchPage } from './fetchpage.js';
-import { promptForNote, promptForUrl, promptForRetag, promptForTags } from './prompts.js';
+import { promptForNote, promptForUrl, promptForRetag, promptForTags, promptForDiscussion } from './prompts.js';
 import { detectUrls, urlKey, hostOf, titleFromUrl, dedupeTags, truncate, normalizeTag, wordCount, extractJson, textHash, condense } from './util.js';
 import { loadConfig, activeConnection } from './config.js';
 
@@ -237,6 +237,43 @@ async function run(id) {
     word_count: wordCount(note.body),
   });
   setTags(id, tags);
+
+  // Discussion analysis: a focused second pass over the full text, looking for
+  // multi-user conversations, debates or comment threads. It runs after the filing
+  // is already saved, and a failure here never breaks the note — it stays ready and
+  // the Discussion Points tab simply has nothing to show.
+  try {
+    const disc = await analyzeDiscussion(note.full_text || note.body);
+    if (disc) updateNote(id, { discussion_points: disc });
+  } catch (e) {
+    console.error(`[capture #${id}] discussion analysis failed:`, e.message);
+  }
+}
+
+// Focused discussion-extraction pass. Returns {present, themes, consensus} or null
+// when there is no connection to run it with. Low temperature keeps the quotes verbatim.
+async function analyzeDiscussion(text) {
+  const conn = activeConnection();
+  if (!conn || !conn.baseUrl) return null;
+  const p = promptForDiscussion(String(text || '').slice(0, 12000));
+  const { content } = await chat(conn, [
+    { role: 'system', content: p.system },
+    { role: 'user', content: p.user },
+  ], { temperature: 0.1, maxTokens: 3000, timeoutMs: 180000 });
+  return normalizeDiscussion(parseLlmJson(content));
+}
+
+// Coerce the model's answer into the exact shape the UI renders. A sloppy reply
+// still displays; present=false collapses to the empty shape.
+function normalizeDiscussion(parsed) {
+  if (!parsed || parsed.present !== true) return { present: false, themes: [], consensus: '' };
+  const themes = (Array.isArray(parsed.themes) ? parsed.themes : [])
+    .map((t) => ({
+      theme: String(t?.theme ?? '').trim(),
+      quotes: (Array.isArray(t?.quotes) ? t.quotes : []).map((q) => String(q).trim()).filter(Boolean),
+    }))
+    .filter((t) => t.theme || t.quotes.length);
+  return { present: true, themes, consensus: String(parsed.consensus ?? '').trim() };
 }
 
 function parseLlmJson(content) {
