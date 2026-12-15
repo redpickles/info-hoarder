@@ -11,14 +11,14 @@
 - Config: `config.json` (committed defaults) ← `config.local.json` (git-ignored; `saveLocal()` merges patches and force-reloads config).
 
 ## Status & Constraints
-- v0.2.1.1 uncommitted (chip/globe border polish); v0.2.1.0 committed (web search). The spec doc `docs/web-search-llm-api-component.md` was deleted by the user after committing.
+- v0.2.1.1 uncommitted (chip/globe border polish); v0.2.1.0 committed (web search). Spec doc deleted by user after committing.
 - Config is cached -> restart after any change.
 - Never break: raw text stored before the LLM runs; LLM failure -> `failed` + "Re-file with LLM"; page-fetch failure keeps the link `ready` with the error in the summary. `db.requeueStale()` re-queues stuck notes.
 - Caps live in `config.json`; `maxKeyPoints`/`maxBodyChars` aren't in Settings. Never edit `config.local.json` without approval.
-- Unsloth (measured 2026-10-18): slider 0 -> thinking off; nonzero slider -> thinking on, size knobs ignored. Lists *downloaded* models (`loaded: true`); unloaded picks rejected unless "Switch model by request" is on. Active profile: RYZEN1700 at `http://10.0.0.35:8888/v1`.
+- Unsloth: slider 0 -> thinking off; nonzero slider -> thinking on, size knobs ignored. Lists downloaded models; unloaded picks rejected unless "Switch model by request" is on. Active profile: RYZEN1700 at `http://10.0.0.35:8888/v1`.
 
 ## Decisions & Gotchas
-- LLM connection: `activeConnection()` reads `{name, baseUrl, apiKey, model}` from the `llm` key. The plugin (`storage-prefix="infohoarder"`, proxy `/api/llm/models`) keeps profiles in browser localStorage and pushes the active connection to `POST /api/llm/active`, mirrored into config.local.json; `maybeSeedConnection()` seeds from `GET /api/llm/active`. Non-2xx -> 502 `{models:[]}`.
+- LLM connection: `activeConnection()` reads `{name, baseUrl, apiKey, model}` from the `llm` key. The plugin keeps profiles in browser localStorage and pushes the active connection to `POST /api/llm/active`, mirrored into config.local.json; `maybeSeedConnection()` seeds from `GET /api/llm/active`. Non-2xx -> 502 `{models:[]}`.
 - `chat(conn, messages, opts)` takes the connection object; no jsonMode/response_format (prompts demand JSON-only, `extractJson` lenient). `capture({input, hint})` resolves the active connection at run time; success stores `conn.name || conn.baseUrl` in the note's `provider`.
 - Dedupe: url notes hash `urlKey` (strips `www.`/utm_/fbclid), prose hashes `textHash`; re-paste bumps `saved_count`. Key points: one LLM pass from source text (never the summary).
 - Discussion Points: second focused pass (`promptForDiscussion`) over `full_text` stores `{present, themes[{theme,quotes[]}], consensus}` in the `discussion_points` JSON column; failure never breaks filing. Note stays `processing` until the pass ends (single final patch sets `ready` + disc) -> animated "Analyzing…" (`.d-analyzing`) while filing.
@@ -34,7 +34,7 @@
 v0.2.1.0 (committed b6c420a): web search in chat.
 - `src/websearch.js` (new): probe cache per (baseUrl, model), dialect A/B field sets (never both), dated system note, `\u0001` marker + evidence helpers. `src/llm.js`: `chatStream` = probe -> search attempt -> 400-replay cascade (memoized) -> toolless replay of empty searched turns.
 - Evidence = only server-authored signals: dialect-A `event:`/`:`-comment lines matching /tool/ (Unsloth emits `: tool-heartbeat`), dialect-B `event:"result",ok`, prompt-token jump. Model claims never count. Marker rides the SSE delta text, stripped in `public/app.js`; `searched` persists in reply meta JSON (old chats load untouched).
-- UI: globe toggle under message box (`localStorage` `infohoarder.webSearch`, default off); `.search-chip` on proven searches. `server.js` passes `webSearch`/`forceSearch`; SSE headers `no-cache, no-transform` + `x-accel-buffering: no`.
+- UI: globe toggle (`localStorage` `infohoarder.webSearch`, default off); `.search-chip` on proven searches. `server.js` passes `webSearch`/`forceSearch`; SSE headers `no-cache, no-transform` + `x-accel-buffering: no`.
 - Gotchas: token-jump detector is diluted by big note context — the comment/event-line detector is what fires on Unsloth. The 4B model sometimes answers from memory anyway; searched:false then is correct, not a bug. No API deletes chat messages — e2e tests leave a message pair in note 49's thread.
 - Verified: 29/29 unit checks (`%TEMP%\opencode\ws-test.mjs`); live Unsloth -> searched:true, real results. UI globe/chip not browser-verified yet.
 - v0.2.1.1 (uncommitted): borderless chip (no 🌐), borderless/smaller/gray globe — emoji graying needs `filter: grayscale(1)`; plain `<button>` keeps the UA border unless `border: none`.
