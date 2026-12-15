@@ -11,7 +11,7 @@
 - Config: `config.json` (committed defaults) ← `config.local.json` (git-ignored; `saveLocal()` merges patches and force-reloads config).
 
 ## Status & Constraints
-- v0.2.1.0 uncommitted (web search in chat). Last commit: "removed old plugin llm plugin version" (v0.2.0.12 was committed by user).
+- v0.2.1.1 uncommitted (chip/globe border polish); v0.2.1.0 committed (web search). The spec doc `docs/web-search-llm-api-component.md` was deleted by the user after committing.
 - Config is cached -> restart after any change.
 - Never break: raw text stored before the LLM runs; LLM failure -> `failed` + "Re-file with LLM"; page-fetch failure keeps the link `ready` with the error in the summary. `db.requeueStale()` re-queues stuck notes.
 - Caps live in `config.json`; `maxKeyPoints`/`maxBodyChars` aren't in Settings. Never edit `config.local.json` without approval.
@@ -31,15 +31,15 @@
 - Browser tests: tabs don't hot-reload CSS/JS; `boot()` async (~1300ms); wait >=400ms after height changes. PowerShell curl mangles JSON — use `node -e "fetch(...)"` for SSE/POST checks.
 
 ## Latest Session Delta
-v0.2.1.0 (this session): web search in chat, per `docs/web-search-llm-api-component.md`.
+v0.2.1.0 (committed b6c420a): web search in chat.
 - `src/websearch.js` (new): probe cache per (baseUrl, model), dialect A/B field sets (never both), dated system note, `\u0001` marker + evidence helpers. `src/llm.js`: `chatStream` = probe -> search attempt -> 400-replay cascade (memoized) -> toolless replay of empty searched turns.
-- Evidence = only server-authored signals: dialect-A `event:`/`:`-comment lines matching /tool/ (Unsloth emits `: tool-heartbeat`), dialect-B `event:"result",ok`, prompt-token jump. Model claims never count. Marker rides the SSE delta text, stripped in `public/app.js`; `searched` persists in reply meta JSON (optional; old chats load untouched).
+- Evidence = only server-authored signals: dialect-A `event:`/`:`-comment lines matching /tool/ (Unsloth emits `: tool-heartbeat`), dialect-B `event:"result",ok`, prompt-token jump. Model claims never count. Marker rides the SSE delta text, stripped in `public/app.js`; `searched` persists in reply meta JSON (old chats load untouched).
 - UI: globe toggle under message box (`localStorage` `infohoarder.webSearch`, default off); `.search-chip` on proven searches. `server.js` passes `webSearch`/`forceSearch`; SSE headers `no-cache, no-transform` + `x-accel-buffering: no`.
-- Gotchas: token-jump detector is diluted by big note context — the comment/event-line detector is what fires on Unsloth. The 4B model sometimes answers from memory anyway (doc's trap); searched:false then is correct, not a bug. No API deletes chat messages — e2e tests leave a message pair in note 49's thread.
-- Verified: 29/29 unit checks (`%TEMP%\opencode\ws-test.mjs`); live Unsloth via `chatStream` -> searched:true, real results. UI globe/chip not browser-verified yet.
+- Gotchas: token-jump detector is diluted by big note context — the comment/event-line detector is what fires on Unsloth. The 4B model sometimes answers from memory anyway; searched:false then is correct, not a bug. No API deletes chat messages — e2e tests leave a message pair in note 49's thread.
+- Verified: 29/29 unit checks (`%TEMP%\opencode\ws-test.mjs`); live Unsloth -> searched:true, real results. UI globe/chip not browser-verified yet.
+- v0.2.1.1 (uncommitted): borderless chip (no 🌐), borderless/smaller/gray globe — emoji graying needs `filter: grayscale(1)`; plain `<button>` keeps the UA border unless `border: none`.
 
 ## Immediate Next Actions
-1. User commits v0.2.1.0.
-2. Browser check: globe toggle persistence + chip rendering on a searched turn.
-3. Old notes read "Not analyzed yet" for Discussion Points until re-filed.
-4. Awaiting user decision (don't start unprompted): rail-clear widths, `maxKeyPoints` Settings row, dedupe on source edit, skip no-op PATCH, wrap long URLs, motion flicker gate, dead `promptForRetag`.
+1. Browser check: globe toggle persistence + chip rendering on a searched turn.
+2. Old notes read "Not analyzed yet" for Discussion Points until re-filed.
+3. Awaiting user decision (don't start unprompted): rail-clear widths, `maxKeyPoints` Settings row, dedupe on source edit, skip no-op PATCH, wrap long URLs, motion flicker gate, dead `promptForRetag`.

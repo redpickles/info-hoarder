@@ -457,7 +457,7 @@ function addMsg(cls, text, meta, searched = false) {
 function searchChip() {
   const c = document.createElement('div');
   c.className = 'search-chip';
-  c.textContent = '🌐 Searched the web';
+  c.textContent = 'Searched the web';
   return c;
 }
 
