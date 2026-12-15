@@ -14,7 +14,7 @@ const state = {
   llm: null, pluginReady: false, settings: {},
   tagCloud: [], catsList: [], stats: {},
   openId: null, lastPending: '', tab: 'summary',
-  chatNoteId: null, chatBusy: false,
+  chatNoteId: null, chatBusy: false, chatAbort: null,
   filedAt: {}, wasPending: null,
 };
 
@@ -309,7 +309,7 @@ function detailHtml(n) {
       <button class="ghost" data-reprocess="${n.id}">Re-file with LLM</button>
       <button class="ghost" data-copy="${esc(n.source_url || '')}">Copy link</button>
       <button class="ghost" data-save="${n.id}">Save edits</button>
-      <button class="ghost" data-chat="${n.id}">Chat</button>
+      <button class="primary" data-chat="${n.id}">Chat</button>
       <span class="grow"></span>
       <button class="danger" data-del="${n.id}">Delete</button>
     </div>
@@ -371,6 +371,7 @@ async function openChat(id) {
 }
 
 function closeChat() {
+  state.chatAbort?.abort(); // leaving the panel mid-reply stops the generation
   $('#chat').classList.remove('open');
   state.chatNoteId = null;
 }
@@ -402,6 +403,7 @@ function metaLine(m) {
     const bits = [];
     if (p.tok_s) bits.push(`${p.tok_s} tok/s`);
     if (p.model) bits.push(p.model);
+    if (p.stopped) bits.push('stopped');
     return bits.join(' · ') || null;
   } catch { return null; }
 }
@@ -419,6 +421,9 @@ async function sendChat() {
   if (!message) return;
   input.value = '';
   state.chatBusy = true;
+  const ac = new AbortController();
+  state.chatAbort = ac;
+  setSendBusy(true);
   $('.msg.intro')?.remove();
   const mine = addMsg('user', message);
   scrollChat();
@@ -427,6 +432,7 @@ async function sendChat() {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ message }),
+      signal: ac.signal,
     });
     if (!res.ok) {
       const data = await res.json().catch(() => null);
@@ -445,13 +451,54 @@ async function sendChat() {
       scrollChat();
     }
   } catch (e) {
-    mine?.remove();
-    input.value = message; // put the question back so it can be retried
-    toast(esc(e.message), true);
+    if (ac.signal.aborted) {
+      // Stop pressed: keep the question and whatever reply text arrived; drop
+      // an empty bubble so nothing dangling is left behind.
+      const bub = [...document.querySelectorAll('.msgwrap.bot .msg')].pop();
+      if (bub && (!bub.textContent.trim() || bub.classList.contains('thinking'))) bub.closest('.msgwrap')?.remove();
+      else if (bub) {
+        bub.classList.remove('streaming');
+        const wrap = bub.closest('.msgwrap');
+        if (wrap && !wrap.querySelector('.msg-meta')) {
+          const m = document.createElement('div');
+          m.className = 'msg-meta';
+          m.textContent = 'stopped';
+          wrap.append(m);
+        }
+      }
+    } else {
+      mine?.remove();
+      input.value = message; // put the question back so it can be retried
+      toast(esc(e.message), true);
+    }
   } finally {
     state.chatBusy = false;
+    state.chatAbort = null;
+    setSendBusy(false);
     $('#chat-input')?.focus();
   }
+}
+
+// While a reply streams, the Send button becomes Stop (danger-ghost), so one
+// slot serves both; clicking it aborts the fetch, which cascades to the server.
+function setSendBusy(busy) {
+  const btn = $('[data-chat-send]') || $('[data-chat-stop]');
+  if (!btn) return;
+  if (busy) {
+    btn.className = 'ghost';
+    delete btn.dataset.chatSend;
+    btn.dataset.chatStop = '1';
+    btn.textContent = 'Stop';
+  } else {
+    btn.className = 'primary';
+    delete btn.dataset.chatStop;
+    btn.dataset.chatSend = '1';
+    btn.textContent = 'Send';
+  }
+}
+
+function stopChat() {
+  state.chatAbort?.abort();
 }
 
 // Render one streamed reply: delta events grow the bubble live (shimmer until
@@ -493,6 +540,7 @@ async function streamReply(body) {
         const bits = [];
         if (ev.tok_s) bits.push(`${ev.tok_s} tok/s`);
         if (ev.model) bits.push(ev.model);
+        if (ev.stopped) bits.push('stopped');
         if (bits.length) {
           const m = document.createElement('div');
           m.className = 'msg-meta';
@@ -719,7 +767,7 @@ function debounce(fn, ms) {
 }
 
 document.addEventListener('click', async (e) => {
-  const t = e.target.closest('[data-id],[data-tag],[data-cat],[data-open],[data-close],[data-x],[data-clear],[data-del],[data-pin],[data-reprocess],[data-copy],[data-copy-bm],[data-save],[data-chat],[data-chat-close],[data-chat-send],[data-src],[data-src-update],[data-src-cancel],[data-addtags],[data-rmtag],[data-save-settings],[data-probe-reason],[data-tab],[data-stop]');
+  const t = e.target.closest('[data-id],[data-tag],[data-cat],[data-open],[data-close],[data-x],[data-clear],[data-del],[data-pin],[data-reprocess],[data-copy],[data-copy-bm],[data-save],[data-chat],[data-chat-close],[data-chat-send],[data-chat-stop],[data-src],[data-src-update],[data-src-cancel],[data-addtags],[data-rmtag],[data-save-settings],[data-probe-reason],[data-tab],[data-stop]');
   if (!t) return;
 
   if ('stop' in t.dataset) return; // source links inside a card: let the browser open them
@@ -822,6 +870,7 @@ document.addEventListener('click', async (e) => {
   if (t.dataset.chat) return toggleChat(Number(t.dataset.chat));
   if ('chatClose' in t.dataset) return closeChat();
   if ('chatSend' in t.dataset) return sendChat();
+  if ('chatStop' in t.dataset) return stopChat();
 });
 
 $('#btn-save').addEventListener('click', save);

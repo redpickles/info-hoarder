@@ -51,6 +51,10 @@ export async function chat(conn, messages, opts = {}) {
 export async function chatStream(conn, messages, opts = {}, onDelta = () => {}) {
   const url = chatUrl(conn);
   const body = chatBody(conn, messages, opts, true);
+  // An external signal (the chat panel's Stop button) composes with the overall
+  // timeout: either ending aborts the upstream generation, not just our read.
+  const timeout = AbortSignal.timeout(opts.timeoutMs ?? 180000);
+  const signal = opts.signal ? AbortSignal.any([timeout, opts.signal]) : timeout;
 
   const headers = { 'content-type': 'application/json' };
   if (conn.apiKey) headers.authorization = `Bearer ${conn.apiKey}`;
@@ -62,7 +66,7 @@ export async function chatStream(conn, messages, opts = {}, onDelta = () => {}) 
       method: 'POST',
       headers,
       body: JSON.stringify(body),
-      signal: AbortSignal.timeout(opts.timeoutMs ?? 180000),
+      signal,
     });
   } catch (e) {
     throw new Error(hint(e, conn));
@@ -94,36 +98,45 @@ export async function chatStream(conn, messages, opts = {}, onDelta = () => {}) 
   let usage = null;
   let buf = '';
   const decoder = new TextDecoder();
-  for await (const chunk of res.body) {
-    buf += decoder.decode(chunk, { stream: true });
-    let nl;
-    while ((nl = buf.indexOf('\n')) >= 0) {
-      const line = buf.slice(0, nl).trim();
-      buf = buf.slice(nl + 1);
-      if (!line.startsWith('data:')) continue; // skip comments and blank lines
-      const payload = line.slice(5).trim();
-      if (payload === '[DONE]') continue;
-      let ev;
-      try { ev = JSON.parse(payload); } catch { continue; }
-      if (ev.model) model = ev.model;
-      if (ev.usage) usage = ev.usage; // final chunk, when the server honors stream_options
-      const delta = ev.choices?.[0]?.delta;
-      if (!delta) continue;
-      if (typeof delta.content === 'string' && delta.content) {
-        content += delta.content;
-        onDelta(delta.content);
+  try {
+    for await (const chunk of res.body) {
+      buf += decoder.decode(chunk, { stream: true });
+      let nl;
+      while ((nl = buf.indexOf('\n')) >= 0) {
+        const line = buf.slice(0, nl).trim();
+        buf = buf.slice(nl + 1);
+        if (!line.startsWith('data:')) continue; // skip comments and blank lines
+        const payload = line.slice(5).trim();
+        if (payload === '[DONE]') continue;
+        let ev;
+        try { ev = JSON.parse(payload); } catch { continue; }
+        if (ev.model) model = ev.model;
+        if (ev.usage) usage = ev.usage; // final chunk, when the server honors stream_options
+        const delta = ev.choices?.[0]?.delta;
+        if (!delta) continue;
+        if (typeof delta.content === 'string' && delta.content) {
+          content += delta.content;
+          onDelta(delta.content);
+        }
+        // Reasoning tokens arrive first when thinking is on; keep them for the
+        // empty-content fallback below (mirrors chat()) but never show them.
+        if (typeof delta.reasoning_content === 'string') reasoning += delta.reasoning_content;
+        else if (typeof delta.reasoning === 'string') reasoning += delta.reasoning;
       }
-      // Reasoning tokens arrive first when thinking is on; keep them for the
-      // empty-content fallback below (mirrors chat()) but never show them.
-      if (typeof delta.reasoning_content === 'string') reasoning += delta.reasoning_content;
-      else if (typeof delta.reasoning === 'string') reasoning += delta.reasoning;
     }
+  } catch (e) {
+    // Stop button: keep whatever arrived so far; an empty partial still throws below.
+    if (!opts.signal?.aborted) throw e;
   }
 
   if (!content && reasoning) { content = reasoning; onDelta(reasoning); }
-  if (!content) throw new Error(`Connection "${conn.name || conn.baseUrl}" returned an empty response.`);
-  console.log(`[llm] ${conn.name || conn.baseUrl} budget=${body.reasoning_budget} completion=${usage?.completion_tokens ?? '?'} reasoning_chars=${reasoning.length} ${Date.now() - t0}ms`);
-  return { content, model: model || conn.model || '', usage, reasoning_chars: reasoning.length, ms: Date.now() - t0 };
+  if (!content) {
+    throw new Error(opts.signal?.aborted
+      ? 'Stopped before any text arrived.'
+      : `Connection "${conn.name || conn.baseUrl}" returned an empty response.`);
+  }
+  console.log(`[llm] ${conn.name || conn.baseUrl} budget=${body.reasoning_budget} completion=${usage?.completion_tokens ?? '?'} reasoning_chars=${reasoning.length} stopped=${!!opts.signal?.aborted} ${Date.now() - t0}ms`);
+  return { content, model: model || conn.model || '', usage, reasoning_chars: reasoning.length, ms: Date.now() - t0, stopped: !!opts.signal?.aborted };
 }
 
 function chatUrl(conn) {

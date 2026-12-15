@@ -87,8 +87,9 @@ function historyMessages(noteId) {
 
 /** Answer one chat turn about a note and persist both sides of it. The reply is
  *  streamed: every content chunk is forwarded through `onDelta` as it arrives;
- *  both sides are persisted only once the whole answer succeeded. */
-export async function chatAboutNote(id, message, onDelta = () => {}) {
+ *  both sides are persisted once the answer finished — including a partial one
+ *  the user stopped with the Stop button (`signal`), which is kept as-is. */
+export async function chatAboutNote(id, message, onDelta = () => {}, signal) {
   const note = getNote(id);
   if (!note) throw new Error('No such note.');
   const conn = activeConnection();
@@ -114,12 +115,13 @@ export async function chatAboutNote(id, message, onDelta = () => {}) {
     temperature: cfg.temperature ?? 0.2,
     maxTokens: 2000,
     timeoutMs: 180000,
+    signal,
   }, onDelta);
 
   addChatMessage(note.id, 'user', message);
   const secs = out.ms > 0 ? out.ms / 1000 : 0;
   const tokS = out.usage?.completion_tokens && secs ? Math.round((out.usage.completion_tokens / secs) * 10) / 10 : null;
   addChatMessage(note.id, 'assistant', out.content,
-    JSON.stringify({ model: out.model, tok_s: tokS, completion_tokens: out.usage?.completion_tokens ?? null }));
-  return { reply: out.content, mode, chunks, model: out.model, tok_s: tokS };
+    JSON.stringify({ model: out.model, tok_s: tokS, completion_tokens: out.usage?.completion_tokens ?? null, stopped: out.stopped }));
+  return { reply: out.content, mode, chunks, model: out.model, tok_s: tokS, stopped: out.stopped };
 }

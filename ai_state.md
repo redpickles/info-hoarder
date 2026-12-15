@@ -38,7 +38,7 @@ v0.2.0.3 (uncommitted): chat replies stream in live instead of appearing all at 
 - `server.js` `POST /api/notes/:id/chat` answers `text/event-stream` with `data:` events `{type:'delta'|'done'|'error'}`; validation errors stay plain JSON 400/404 before the stream starts; `res.on('error')` guard for client hang-ups.
 - UI `sendChat()` reads the SSE stream: shimmer "Thinking…" until first token, then caret (`.msg.streaming::after`) while growing; auto-scroll stays pinned to bottom unless user scrolled up; `done` adds the tok/s · model footer. Error event removes bubble + restores the question. Non-SSE JSON answer still renders in one go.
 - Verified: mock-server unit test (stream/JSON-fallback/reasoning-fallback), live LAN model round-trip (85 tok/s deltas + done), browser render + persistence after reopen. Test chat turns left in note 29's thread.
-- Also (same uncommitted batch, no extra version bump): `.chat-list` bottom padding 12px -> 26px so the last message keeps clear of the input box.
+- Also (same uncommitted batch, no extra version bump): `.chat-list` bottom padding 12px -> 26px so the last message keeps clear of the input box; detail-panel Chat button switched ghost -> primary (green); Stop button halts a reply mid-stream (Send slot becomes Stop; client abort -> server `res.on('close')` -> `AbortSignal.any` upstream; partial kept + persisted with `stopped:true`, footer shows `stopped`). NOTE: `req.on('close')` fires only after the response completes — use `res.on('close')` for client-disconnect aborts.
 
 ## Immediate Next Actions
 1. User commits v0.2.0.3 (streaming chat).

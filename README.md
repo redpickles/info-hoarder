@@ -74,9 +74,10 @@ type an id when it lists nothing.
   out to the left of the note: ask the LLM anything about the note's text. The full text is handed
   to the model when it fits `maxChatChars` (16 000); longer notes are answered from the excerpts
   most relevant to your question. Replies stream in as the model writes them (server-sent events),
-  so text appears progressively with a caret while generating. Threads are stored per note in the
-  vault and reappear when you reopen the chat; each reply shows the model used and its generation
-  speed (tok/s) underneath.
+  so text appears progressively with a caret while generating. A Stop button (replacing Send while
+  a reply streams) halts generation mid-answer; the partial text is kept and marked `stopped` in
+  the thread. Threads are stored per note in the vault and reappear when you reopen the chat; each
+  reply shows the model used and its generation speed (tok/s) underneath.
 - **Detail panel** slides in on the right, up to 920 px wide (capped at 96% of the window, so it
   narrows on smaller screens). Summary and Key points sit side by side as tabs: click one to read
   it, the other hides, and the tab you were last reading is kept for the next note you open. The

@@ -196,9 +196,13 @@ async function handle(req, res, url) {
           'connection': 'keep-alive',
         });
         res.on('error', () => {}); // client hung up mid-stream: writes are harmless
+        const ac = new AbortController();
+        // res 'close' fires on premature connection termination (Stop button /
+        // hung up); req 'close' only fires after the response completes.
+        res.on('close', () => ac.abort());
         const emit = (obj) => { if (!res.writableEnded) res.write(`data: ${JSON.stringify(obj)}\n\n`); };
         try {
-          const out = await chatAboutNote(id, message, (text) => emit({ type: 'delta', text }));
+          const out = await chatAboutNote(id, message, (text) => emit({ type: 'delta', text }), ac.signal);
           emit({ type: 'done', ...out });
         } catch (e) {
           emit({ type: 'error', message: String(e?.message || e) });
