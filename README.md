@@ -1,6 +1,6 @@
 # Info Hoarder
 
-**Version 0.2.0.12**
+**Version 0.2.1.0**
 
 Paste a URL, paste a thought, hit save. An LLM reads it, titles it, categorizes it, tags it,
 and files it. Later you type a keyword and it comes back.
@@ -87,6 +87,13 @@ type an id when it lists nothing.
   a reply streams) halts generation mid-answer; the partial text is kept and marked `stopped` in
   the thread. Threads are stored per note in the vault and reappear when you reopen the chat; each
   reply shows the model used and its generation speed (tok/s) underneath.
+- **Web search in chat.** A small globe icon under the message box toggles live web search (off by
+  default, remembered across sessions). With it on, the chat turn tells the LLM server that real
+  search tools are available and prepends a dated note so it answers current questions from fresh
+  results instead of memory. The "searched" chip on a reply only appears when the server proved a
+  tool actually ran — a model that merely claims to have searched gets no chip. Servers that reject
+  the search fields are retried once without them (and remembered as not supporting it), so search
+  degrades gracefully instead of breaking the chat.
 - **Detail panel** slides in on the right, up to 920 px wide (capped at 96% of the window, so it
   narrows on smaller screens). Summary, Key points and Discussion points sit side by side as tabs:
   click one to read it, the others hide, and the tab you were last reading is kept for the next note
@@ -130,6 +137,7 @@ connection is active in Settings, so fixing the connection is enough to unstick 
 | `src/search.js` | query language, bm25 ranking, related notes |
 | `src/capture.js` | queue, page fetch, LLM filing + discussion analysis, dedupe |
 | `src/chat.js` | chat with the LLM about a note: context budget + relevant excerpts, streamed |
+| `src/websearch.js` | web-search toggle protocol: dialect fields, search note, evidence helpers |
 | `src/fetchpage.js` | readable-text extraction |
 | `src/llm.js` | OpenAI-compatible client (streaming + one-shot) + friendly errors |
 | `src/plugins.js` | plugin lookup: `plugins/` vs `plugins-dev/`, highest version wins |
@@ -192,4 +200,6 @@ the server window, so moving the slider and re-filing a note shows the number ch
 - **Thinking models** get a 4 000-token answer budget; if their answer never yields usable
   JSON, the capture retries once with half the page text (thinking scales with input length).
 - **GitHub repo links** fetch the README directly instead of scraping the page chrome.
+- **Web search** only works when the LLM server itself runs the search tools server-side (e.g.
+  Unsloth Studio's tools); on servers without them the toggle degrades to a plain chat turn.
 - The app binds to `127.0.0.1` only. It is a personal tool, not a hosted service.

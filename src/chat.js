@@ -88,8 +88,10 @@ function historyMessages(noteId) {
 /** Answer one chat turn about a note and persist both sides of it. The reply is
  *  streamed: every content chunk is forwarded through `onDelta` as it arrives;
  *  both sides are persisted once the answer finished — including a partial one
- *  the user stopped with the Stop button (`signal`), which is kept as-is. */
-export async function chatAboutNote(id, message, onDelta = () => {}, signal) {
+ *  the user stopped with the Stop button (`signal`), which is kept as-is.
+ *  `opts.webSearch: true` opts the turn into server-side web search; when the
+ *  search verifiably ran, `searched` rides the reply's meta and the return. */
+export async function chatAboutNote(id, message, onDelta = () => {}, signal, opts = {}) {
   const note = getNote(id);
   if (!note) throw new Error('No such note.');
   const conn = activeConnection();
@@ -116,12 +118,14 @@ export async function chatAboutNote(id, message, onDelta = () => {}, signal) {
     maxTokens: 2000,
     timeoutMs: 180000,
     signal,
+    webSearch: opts.webSearch === true,
   }, onDelta);
 
   addChatMessage(note.id, 'user', message);
   const secs = out.ms > 0 ? out.ms / 1000 : 0;
   const tokS = out.usage?.completion_tokens && secs ? Math.round((out.usage.completion_tokens / secs) * 10) / 10 : null;
-  addChatMessage(note.id, 'assistant', out.content,
-    JSON.stringify({ model: out.model, tok_s: tokS, completion_tokens: out.usage?.completion_tokens ?? null, stopped: out.stopped }));
-  return { reply: out.content, mode, chunks, model: out.model, tok_s: tokS, stopped: out.stopped };
+  const replyMeta = { model: out.model, tok_s: tokS, completion_tokens: out.usage?.completion_tokens ?? null, stopped: out.stopped };
+  if (out.searched) replyMeta.searched = true; // optional field: old chats stay loadable untouched
+  addChatMessage(note.id, 'assistant', out.content, JSON.stringify(replyMeta));
+  return { reply: out.content, mode, chunks, model: out.model, tok_s: tokS, stopped: out.stopped, searched: !!out.searched };
 }

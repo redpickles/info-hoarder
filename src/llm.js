@@ -1,4 +1,8 @@
 import { loadConfig } from './config.js';
+import {
+  searchOn, rejectSearch, probeDialect, searchFields, searchNote, tokenJump,
+  SEARCH_MARKER, TOOLLESS_NOTE, EMPTY_TURN_TEXT,
+} from './websearch.js';
 
 /** Minimal OpenAI-compatible chat client. Works with LM Studio, Unsloth Studio,
  *  the Unsloth cloud API, and anything else that speaks /v1/chat/completions.
@@ -46,11 +50,87 @@ export async function chat(conn, messages, opts = {}) {
 
 /** Streaming variant: asks for SSE deltas and forwards content chunks through
  *  `onDelta(text)` as they arrive, so callers can render the reply line by line.
- *  Returns the same shape as `chat()`. If a server ignores the stream flag and
- *  answers with plain JSON, `onDelta` is called once with the whole text. */
+ *  Returns the same shape as `chat()` plus `searched` (the evidence byte rode).
+ *  If a server ignores the stream flag and answers with plain JSON, `onDelta` is
+ *  called once with the whole text.
+ *  `opts.webSearch: true` opts the turn into server-side web search: the dialect
+ *  fields, the dated system note and the evidence marker are added when the
+ *  server supports it (see src/websearch.js), and a server that 400s the fields
+ *  falls back to a plain turn and is memoized per (baseUrl, model). */
 export async function chatStream(conn, messages, opts = {}, onDelta = () => {}) {
+  const useSearch = searchOn(conn, opts.webSearch === true);
+
+  // Knob cascade, in drop order: search fields + note, then thinking-only, then
+  // plain. The first state that answers names what this pair cannot be given;
+  // only an all-states bounce is a real error, and its first body is shown.
+  let attempts;
+  if (useSearch) {
+    const { mcp, toolNames } = await probeDialect(conn);
+    attempts = [
+      { messages: [{ role: 'system', content: searchNote(toolNames) }, ...messages], fields: searchFields(mcp), attemptedSearch: true },
+      { messages },
+      { messages, plain: true },
+    ];
+  } else {
+    attempts = [{ messages }];
+  }
+
+  let firstReject = null;
+  let won = null;
+  for (const attempt of attempts) {
+    const r = await streamOnce(conn, attempt.messages, opts, onDelta, attempt);
+    if (!r.rejected) { won = { r, attempt }; break; }
+    if (!firstReject) firstReject = r;
+  }
+
+  if (!won) {
+    if (useSearch) rejectSearch(conn); // fails everything -> both kinds rejected
+    throw new Error(hintStatus(firstReject.status, firstReject.raw, conn));
+  }
+  if (useSearch && !won.attempt.attemptedSearch) rejectSearch(conn); // search bounced, the rest worked
+
+  let { content, reasoning, usage, model, markerSent, stopped, ms } = won.r;
+
+  // A searched turn that ended with zero characters died in a tool call the
+  // server doesn't run (finish_reason "tool_calls"): replay once, toolless —
+  // plain-text note + tool_choice "none", keeping the knobs this server
+  // accepted, never carrying the dialect-B flag. Never memoized: one off-script
+  // turn must not disable a working search.
+  if (!content && won.attempt.attemptedSearch && !stopped) {
+    const again = await streamOnce(conn, [{ role: 'system', content: TOOLLESS_NOTE }, ...messages], opts, onDelta,
+      { plain: won.attempt.plain, toolChoiceNone: true });
+    if (!again.rejected) {
+      content = again.content;
+      reasoning = again.reasoning || '';
+      usage = again.usage || usage;
+      model = again.model || model;
+      markerSent = markerSent || again.markerSent;
+    }
+  }
+
+  if (!content && reasoning) { content = reasoning; onDelta(reasoning); }
+  if (!content) {
+    if (stopped) throw new Error('Stopped before any text arrived.');
+    if (won.attempt.attemptedSearch) {
+      // Last resort so a reply never comes back as an empty bubble: the
+      // model's own captured thinking, bounded — or an honest one-liner.
+      content = reasoning ? reasoning.slice(0, 4000) : EMPTY_TURN_TEXT;
+      onDelta(content);
+    } else {
+      throw new Error(`Connection "${conn.name || conn.baseUrl}" returned an empty response.`);
+    }
+  }
+  return { content, model: model || conn.model || '', usage, reasoning_chars: reasoning.length, ms, stopped, searched: markerSent };
+}
+
+/** One upstream POST + parse. A non-2xx comes back as { rejected, status, raw }
+ *  so the cascade can try the next knob state; unreachable/timeout throws —
+ *  those are real errors, not knob bounces. On success returns the parsed turn
+ *  plus `markerSent` (the evidence byte already handed to onDelta). */
+async function streamOnce(conn, messages, opts, onDelta, attempt = {}) {
+  const { fields = null, plain = false, toolChoiceNone = false, attemptedSearch = false } = attempt;
   const url = chatUrl(conn);
-  const body = chatBody(conn, messages, opts, true);
+  const body = chatBody(conn, messages, opts, true, { fields, plain, toolChoiceNone });
   // An external signal (the chat panel's Stop button) composes with the overall
   // timeout: either ending aborts the upstream generation, not just our read.
   const timeout = AbortSignal.timeout(opts.timeoutMs ?? 180000);
@@ -73,8 +153,7 @@ export async function chatStream(conn, messages, opts = {}, onDelta = () => {}) 
   }
 
   if (!res.ok) {
-    const raw = await res.text().catch(() => '');
-    throw new Error(hintStatus(res.status, raw, conn));
+    return { rejected: true, status: res.status, raw: await res.text().catch(() => '') };
   }
 
   if (!(res.headers.get('content-type') || '').includes('text/event-stream')) {
@@ -88,16 +167,23 @@ export async function chatStream(conn, messages, opts = {}, onDelta = () => {}) 
     if (!content) throw new Error(`Connection "${conn.name || conn.baseUrl}" returned an empty response.`);
     onDelta(content);
     const usage = data?.usage ?? null;
-    console.log(`[llm] ${conn.name || conn.baseUrl} budget=${body.reasoning_budget} completion=${usage?.completion_tokens ?? '?'} reasoning_chars=${reasoning.length} ${Date.now() - t0}ms`);
-    return { content, model: data?.model || conn.model || '', usage, reasoning_chars: reasoning.length, ms: Date.now() - t0 };
+    console.log(`[llm] ${conn.name || conn.baseUrl} budget=${body.reasoning_budget ?? '-'} completion=${usage?.completion_tokens ?? '?'} reasoning_chars=${reasoning.length} ${Date.now() - t0}ms`);
+    return { content, reasoning: '', model: data?.model || conn.model || '', usage, ms: Date.now() - t0, markerSent: false, stopped: false };
   }
 
   let content = '';
   let reasoning = '';
   let model = conn.model || '';
   let usage = null;
+  let markerSent = false;
   let buf = '';
   const decoder = new TextDecoder();
+  // Everything the turn sent, the search note included (~3.5 chars per token):
+  // the token-jump detector's baseline.
+  const sentChars = messages.reduce((n, m) => n + String(m.content || '').length, 0);
+  const evidence = () => {
+    if (!markerSent) { markerSent = true; onDelta(SEARCH_MARKER); }
+  };
   try {
     for await (const chunk of res.body) {
       buf += decoder.decode(chunk, { stream: true });
@@ -105,13 +191,28 @@ export async function chatStream(conn, messages, opts = {}, onDelta = () => {}) 
       while ((nl = buf.indexOf('\n')) >= 0) {
         const line = buf.slice(0, nl).trim();
         buf = buf.slice(nl + 1);
-        if (!line.startsWith('data:')) continue; // skip comments and blank lines
+        if (!line.startsWith('data:')) {
+          // Dialect A hosts signal tool activity server-side: custom `event:`
+          // lines (`event: tool_result`) or `:` comment heartbeats
+          // (`: tool-heartbeat`). Both are server-authored — never model text —
+          // so either naming a tool is hard evidence. Plain `: keep-alive`
+          // liveness comments don't match /tool/ and are skipped.
+          if (attemptedSearch && /tool/i.test(line)) evidence();
+          continue;
+        }
         const payload = line.slice(5).trim();
         if (payload === '[DONE]') continue;
         let ev;
         try { ev = JSON.parse(payload); } catch { continue; }
         if (ev.model) model = ev.model;
-        if (ev.usage) usage = ev.usage; // final chunk, when the server honors stream_options
+        if (ev.usage) {
+          usage = ev.usage; // final chunk, when the server honors stream_options
+          if (attemptedSearch && tokenJump(usage, sentChars)) evidence();
+        }
+        // Dialect B hosts write their tool loop's progress as top-level event
+        // fields; an "result" that came back ok is that server's own proof a
+        // tool ran, and it lands before the first text byte.
+        if (fields?.strata_mcp && ev.event === 'result' && ev.ok) evidence();
         const delta = ev.choices?.[0]?.delta;
         if (!delta) continue;
         if (typeof delta.content === 'string' && delta.content) {
@@ -119,7 +220,7 @@ export async function chatStream(conn, messages, opts = {}, onDelta = () => {}) 
           onDelta(delta.content);
         }
         // Reasoning tokens arrive first when thinking is on; keep them for the
-        // empty-content fallback below (mirrors chat()) but never show them.
+        // empty-content fallback (mirrors chat()) but never show them.
         if (typeof delta.reasoning_content === 'string') reasoning += delta.reasoning_content;
         else if (typeof delta.reasoning === 'string') reasoning += delta.reasoning;
       }
@@ -129,14 +230,8 @@ export async function chatStream(conn, messages, opts = {}, onDelta = () => {}) 
     if (!opts.signal?.aborted) throw e;
   }
 
-  if (!content && reasoning) { content = reasoning; onDelta(reasoning); }
-  if (!content) {
-    throw new Error(opts.signal?.aborted
-      ? 'Stopped before any text arrived.'
-      : `Connection "${conn.name || conn.baseUrl}" returned an empty response.`);
-  }
-  console.log(`[llm] ${conn.name || conn.baseUrl} budget=${body.reasoning_budget} completion=${usage?.completion_tokens ?? '?'} reasoning_chars=${reasoning.length} stopped=${!!opts.signal?.aborted} ${Date.now() - t0}ms`);
-  return { content, model: model || conn.model || '', usage, reasoning_chars: reasoning.length, ms: Date.now() - t0, stopped: !!opts.signal?.aborted };
+  console.log(`[llm] ${conn.name || conn.baseUrl} budget=${body.reasoning_budget ?? '-'} completion=${usage?.completion_tokens ?? '?'} reasoning_chars=${reasoning.length} stopped=${!!opts.signal?.aborted} ${Date.now() - t0}ms`);
+  return { content, reasoning, model: model || conn.model || '', usage, ms: Date.now() - t0, markerSent, stopped: !!opts.signal?.aborted };
 }
 
 function chatUrl(conn) {
@@ -146,7 +241,7 @@ function chatUrl(conn) {
   return conn.baseUrl.replace(/\/+$/, '') + '/chat/completions';
 }
 
-function chatBody(conn, messages, opts, stream) {
+function chatBody(conn, messages, opts, stream, { fields = null, plain = false, toolChoiceNone = false } = {}) {
   const body = {
     messages,
     temperature: opts.temperature ?? 0.2,
@@ -155,6 +250,12 @@ function chatBody(conn, messages, opts, stream) {
   if (conn.model) body.model = conn.model;
   if (opts.maxTokens) body.max_tokens = opts.maxTokens;
   if (stream) body.stream_options = { include_usage: true };
+
+  // Server-side web search (src/websearch.js): exactly one dialect's fields,
+  // never both. `plain` drops the thinking knobs too — the cascade's last state.
+  if (fields) Object.assign(body, fields);
+  if (toolChoiceNone) body.tool_choice = 'none';
+  if (plain) return body;
 
   // "Reasoning budget" slider in Settings: 0..4096 tokens, steps of 256, 0 = disabled.
   // reasoning_budget is the forward-looking spec knob: always sent (0 included = explicit

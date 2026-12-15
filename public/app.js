@@ -8,6 +8,13 @@ const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '
 // profiles separate from other apps sharing this browser).
 const LCM_PREFIX = 'infohoarder';
 
+// Web search toggle: global boolean, persisted as "1"/"0" (absent = default off).
+const WEBSEARCH_KEY = 'infohoarder.webSearch';
+// The proxy's evidence byte for "a web search verifiably ran": rides the reply
+// text stream, is stripped from the render, and lights the chip. Model text can
+// never contain it.
+const SEARCH_MARKER = '\u0001';
+
 const state = {
   q: '', tags: [], cats: [], kinds: [], sort: 'relevance',
   items: [], total: 0, limit: 60,
@@ -15,6 +22,7 @@ const state = {
   tagCloud: [], catsList: [], stats: {},
   openId: null, lastPending: '', tab: 'summary',
   chatNoteId: null, chatBusy: false, chatAbort: null,
+  webSearch: localStorage.getItem(WEBSEARCH_KEY) === '1',
   filedAt: {}, wasPending: null,
 };
 
@@ -380,16 +388,41 @@ async function openChat(id) {
     <div class="chat-form">
       <textarea id="chat-input" class="line" rows="1" placeholder="Ask about this note… (Enter sends, Shift+Enter for a new line)"></textarea>
       <button class="primary" data-chat-send>Send</button>
+    </div>
+    <div class="chat-tools">
+      <button class="globe${state.webSearch ? ' on' : ''}" data-chat-websearch aria-pressed="${state.webSearch}" title="${esc(webSearchTitle())}">🌐</button>
     </div>`;
   box.classList.add('open');
   try {
     const out = await api(`/api/notes/${id}/chat`);
     const list = $('.chat-list');
     if (!out.messages.length) list.innerHTML = '<div class="msg bot intro">Ask anything about this note.</div>';
-    for (const m of out.messages) addMsg(m.role === 'assistant' ? 'bot' : 'user', m.content, metaLine(m));
+    for (const m of out.messages) {
+      const bot = m.role === 'assistant';
+      let searched = false;
+      if (bot && m.meta) { try { searched = JSON.parse(m.meta).searched === true; } catch {} }
+      addMsg(bot ? 'bot' : 'user', m.content, metaLine(m), searched);
+    }
     scrollChat();
     $('#chat-input').focus();
   } catch (e) { toast(esc(e.message), true); }
+}
+
+// The globe under the message box toggles web search: global value, persisted
+// as "1"/"0" so it survives restarts. Off by default — searching is opt-in.
+function webSearchTitle() {
+  return `Web search ${state.webSearch ? 'on' : 'off'} — the model may search the live web when answering. Click to toggle.`;
+}
+
+function toggleWebSearch() {
+  state.webSearch = !state.webSearch;
+  localStorage.setItem(WEBSEARCH_KEY, state.webSearch ? '1' : '0');
+  const btn = $('[data-chat-websearch]');
+  if (btn) {
+    btn.classList.toggle('on', state.webSearch);
+    btn.setAttribute('aria-pressed', String(state.webSearch));
+    btn.title = webSearchTitle();
+  }
 }
 
 function closeChat() {
@@ -398,23 +431,34 @@ function closeChat() {
   state.chatNoteId = null;
 }
 
-function addMsg(cls, text, meta) {
+function addMsg(cls, text, meta, searched = false) {
   const list = $('.chat-list');
   if (!list) return null;
   const bubble = document.createElement('div');
   bubble.className = `msg ${cls}`;
   bubble.textContent = text;
-  if (meta) {
+  if (meta || searched) {
     // Footer lives outside the bubble box, under it, right-aligned to its edge.
     const wrap = document.createElement('div');
     wrap.className = `msgwrap ${cls.split(' ')[0]}`;
-    const m = document.createElement('div');
-    m.className = 'msg-meta';
-    m.textContent = meta;
-    wrap.append(bubble, m);
+    wrap.append(bubble);
+    if (searched) wrap.append(searchChip());
+    if (meta) {
+      const m = document.createElement('div');
+      m.className = 'msg-meta';
+      m.textContent = meta;
+      wrap.append(m);
+    }
     list.appendChild(wrap);
   } else list.appendChild(bubble);
   return bubble;
+}
+
+function searchChip() {
+  const c = document.createElement('div');
+  c.className = 'search-chip';
+  c.textContent = '🌐 Searched the web';
+  return c;
 }
 
 // "12.3 tok/s · model" line under a stored assistant reply; null when unknown.
@@ -453,7 +497,7 @@ async function sendChat() {
     const res = await fetch(`/api/notes/${id}/chat`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ message }),
+      body: JSON.stringify({ message, webSearch: state.webSearch }),
       signal: ac.signal,
     });
     if (!res.ok) {
@@ -525,7 +569,10 @@ function stopChat() {
 
 // Render one streamed reply: delta events grow the bubble live (shimmer until
 // the first token, then a blinking caret), the done event adds the footer.
-// Throws on an error event so the caller can restore the question.
+// The proxy's evidence byte (SEARCH_MARKER) rides the same stream: it never
+// reaches the render — it lights the "Searched the web" chip instead, which can
+// happen before the first text byte. Throws on an error event so the caller can
+// restore the question.
 async function streamReply(body) {
   const list = $('.chat-list');
   const wrap = document.createElement('div');
@@ -537,6 +584,10 @@ async function streamReply(body) {
   list?.appendChild(wrap);
 
   let text = '';
+  let chip = null;
+  const addChip = () => {
+    if (!chip) { chip = searchChip(); wrap.append(chip); }
+  };
   const decoder = new TextDecoder();
   let buf = '';
   const reader = body.getReader();
@@ -554,11 +605,13 @@ async function streamReply(body) {
       if (ev.type === 'delta') {
         if (!text) { bubble.classList.remove('thinking'); bubble.classList.add('streaming'); }
         text += ev.text;
-        bubble.textContent = text;
+        if (text.includes(SEARCH_MARKER)) addChip();
+        bubble.textContent = text.replaceAll(SEARCH_MARKER, '');
         // Stay pinned to the bottom unless the reader scrolled up.
         if (list && list.scrollHeight - list.scrollTop - list.clientHeight < 60) list.scrollTop = list.scrollHeight;
       } else if (ev.type === 'done') {
         bubble.classList.remove('streaming');
+        if (ev.searched) addChip();
         const bits = [];
         if (ev.tok_s) bits.push(`${ev.tok_s} tok/s`);
         if (ev.model) bits.push(ev.model);
@@ -577,7 +630,7 @@ async function streamReply(body) {
       }
     }
   }
-  if (!text) wrap.remove(); // stream ended with nothing: leave no empty bubble
+  if (!text.replaceAll(SEARCH_MARKER, '')) wrap.remove(); // stream ended with nothing: leave no empty bubble
 }
 
 // ---------------------------------------------------------------- queue
@@ -798,7 +851,7 @@ function disarmDelete() {
 }
 
 document.addEventListener('click', async (e) => {
-  const t = e.target.closest('[data-id],[data-tag],[data-cat],[data-open],[data-close],[data-x],[data-clear],[data-del],[data-pin],[data-reprocess],[data-copy],[data-copy-bm],[data-save],[data-chat],[data-chat-close],[data-chat-send],[data-chat-stop],[data-src],[data-src-update],[data-src-cancel],[data-addtags],[data-rmtag],[data-save-settings],[data-probe-reason],[data-tab],[data-stop]');
+  const t = e.target.closest('[data-id],[data-tag],[data-cat],[data-open],[data-close],[data-x],[data-clear],[data-del],[data-pin],[data-reprocess],[data-copy],[data-copy-bm],[data-save],[data-chat],[data-chat-close],[data-chat-send],[data-chat-stop],[data-chat-websearch],[data-src],[data-src-update],[data-src-cancel],[data-addtags],[data-rmtag],[data-save-settings],[data-probe-reason],[data-tab],[data-stop]');
   // Any click outside an armed Delete disarms it (and clears its timeout).
   if (!(t && t.dataset.del && t.dataset.armed)) disarmDelete();
   if (!t) return;
@@ -915,6 +968,7 @@ document.addEventListener('click', async (e) => {
   if ('chatClose' in t.dataset) return closeChat();
   if ('chatSend' in t.dataset) return sendChat();
   if ('chatStop' in t.dataset) return stopChat();
+  if ('chatWebsearch' in t.dataset) return toggleWebSearch();
 });
 
 $('#btn-save').addEventListener('click', save);

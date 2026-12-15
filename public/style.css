@@ -264,6 +264,20 @@ textarea.line[data-field=summary] { min-height: 150px; }
 .msg-meta { font-size: 11px; color: var(--dim); margin-top: 4px; text-align: right; }
 .chat-form { display: flex; gap: 8px; align-items: flex-end; padding: 10px 22px; border-top: 1px solid var(--line); }
 .chat-form textarea { flex: 1; min-height: 76px; max-height: 220px; resize: none; }
+/* Web search toggle: small globe under the message box, accent-green when on. */
+.chat-tools { display: flex; padding: 0 22px 12px; }
+.chat-tools .globe {
+  font-size: 14px; line-height: 1; padding: 6px 9px; border-radius: var(--radius);
+  background: var(--bg-3); border: 1px solid var(--line); color: var(--dim);
+}
+.chat-tools .globe:hover { color: var(--text); border-color: #3a414c; }
+.chat-tools .globe.on { color: #c8f2d6; border-color: #358156; background: #23382c; }
+/* "Searched the web" chip under a reply the proxy proved searched. */
+.search-chip {
+  align-self: flex-start; width: fit-content; margin-top: 4px;
+  font-size: 11px; color: #b7d9ec; background: #1f2c38; border: 1px solid #33506a;
+  border-radius: 999px; padding: 2px 9px;
+}
 
 /* ---------- modal ---------- */
 .modal {

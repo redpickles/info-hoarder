@@ -188,11 +188,14 @@ async function handle(req, res, url) {
         const message = String(body.message ?? '').trim();
         if (!message) return bad(res, 'Type a message first.');
         if (!db.getNote(id)) return bad(res, 'No such note.', 404);
+        // Web search is opt-in per turn; forceSearch is the per-request override.
+        const webSearch = !!(body.webSearch || body.forceSearch);
         // Stream the answer as SSE events so the chat panel renders it live:
         // {type:'delta', text} chunks, then {type:'done', ...} or {type:'error'}.
         res.writeHead(200, {
           'content-type': 'text/event-stream; charset=utf-8',
-          'cache-control': 'no-store',
+          'cache-control': 'no-cache, no-transform',
+          'x-accel-buffering': 'no',
           'connection': 'keep-alive',
         });
         res.on('error', () => {}); // client hung up mid-stream: writes are harmless
@@ -202,7 +205,7 @@ async function handle(req, res, url) {
         res.on('close', () => ac.abort());
         const emit = (obj) => { if (!res.writableEnded) res.write(`data: ${JSON.stringify(obj)}\n\n`); };
         try {
-          const out = await chatAboutNote(id, message, (text) => emit({ type: 'delta', text }), ac.signal);
+          const out = await chatAboutNote(id, message, (text) => emit({ type: 'delta', text }), ac.signal, { webSearch });
           emit({ type: 'done', ...out });
         } catch (e) {
           emit({ type: 'error', message: String(e?.message || e) });
