@@ -11,11 +11,12 @@
 - Config: `config.json` (committed defaults) ← `config.local.json` (git-ignored; `saveLocal()` merges patches and force-reloads config).
 
 ## Status & Constraints
-- v0.1.1.1 (LLM connection manager + Settings X-close) implemented + verified, **uncommitted**. HEAD `f5e25f4`. `plugins/` + `src/plugins.js` untracked.
+- v0.1.1.2 (+ plugin `llm-connection-manager` 0.1.0.1 in `plugins-dev/`) implemented + verified, **uncommitted**. HEAD `f5e25f4`. `plugins/`, `plugins-dev/`, `src/plugins.js` untracked.
 - Server restarted on 8787 with the new code; config is cached → restart after any change.
 - Never break: raw text is stored before the LLM runs; LLM failure → `failed` + "Re-file with LLM"; page-fetch failure keeps the link `ready` with the error in the summary. `db.requeueStale()` at startup re-queues stuck notes.
 - Caps live in `config.json`; `maxKeyPoints`/`maxBodyChars` not in Settings. Never edit `config.local.json` values without approval.
 - Unsloth server measured 2026-10-18: slider 0 → thinking off; any nonzero slider → thinking on, size knobs ignored (~10–12k reasoning chars). baseUrl is `http://127.0.0.1:8888/v1`.
+- Unsloth lists *downloaded* models with `loaded: true` / `status.value`; unloaded picks can be rejected unless "Switch model by request" is on — hence loaded-model auto-pick (0.1.0.1). Active profile: RYZEN1700 at `http://10.0.0.35:8888` (LAN).
 
 ## Decisions & Gotchas
 - LLM connection (v0.1.1.0): no provider list. `activeConnection()` returns `{name, baseUrl, apiKey, model}` from the `llm` key, falling back to legacy `providers` until Settings is used once. Settings mounts the plugin (`storage-prefix="infohoarder"`, `proxy-url="/api/llm/models"`, `allow-custom-model`, `show-model`); profiles live in browser localStorage; the plugin's `llm-connection-manager` event pushes the active connection to `POST /api/llm/active`, mirrored into config.local.json (merge preserves legacy providers).
@@ -34,13 +35,19 @@
 - Browser tests: tabs don't hot-reload CSS/JS; `boot()` async (~1300ms); wait ≥400ms after height changes. PowerShell curl mangles JSON — POST via body file.
 
 ## Latest Session Delta
-v0.1.1.0 (uncommitted): built-in LLM connection system replaced by `plugins/llm-connection-manager`.
-- New: `src/plugins.js` + `GET /plugins/<name>/<file>` + `POST /api/llm/models` + `GET/POST /api/llm/active`; reworked `src/config.js`/`src/llm.js`/`src/capture.js`; frontend: `#llm-pick` button, Settings mounts the plugin, event listener mirrors the active connection, seeding keeps the label, CSS theme vars map the plugin onto the app palette; cli/probe/config/README cleaned of provider ids; version → 0.1.1.0.
-- Verified: `node --check` all; live API tests (llm block, active merge, proxy 502, plugin 200); browser test — panel mounts, seeds "Unsloth Studio (local)" with key, active; only error is the expected 502 (model server down).
-- Favicon: `public/favicon.svg` removed, `public/favicon.ico` added; `index.html` icon link updated to `/favicon.ico` (server MIME map already covers `.ico`). Folded into the uncommitted 0.1.1.0 batch — no version bump.
-- Settings modal: X button (`.modal-x`, `data-close`) pinned top-right of the sheet; the `#modal` backdrop click-to-close listener was removed — only X / footer Close / Escape / Save dismiss it. Version → 0.1.1.1.
+v0.1.1.1 (uncommitted): built-in LLM connection system replaced by `plugins/llm-connection-manager`.
+- New: `src/plugins.js` + plugin serving + `POST /api/llm/models` + `GET/POST /api/llm/active`; reworked config/llm/capture; frontend `#llm-pick`, Settings mounts plugin, active-connection mirroring; cli/probe/config/README cleaned.
+- Verified: `node --check` all; live API tests; browser test — panel mounts/seeds/active; only expected 502 (model server down).
+- Favicon: svg → `public/favicon.ico`, index.html link updated.
+- Settings modal: X close button top-right; backdrop click-to-close removed (X / footer Close / Escape / Save dismiss). Version → 0.1.1.1.
+- Chat-with-LLM: planned, not built — plan in `docs/chat-feature-plan.md`; build → bump Y (0.2.0.0).
+
+v0.1.1.2 (uncommitted): loaded-model auto-pick.
+- Plugin 0.1.0.1 in `plugins-dev/llm-connection-manager` (loader picks highest version, dev wins tie): switch/add/save/delete/test pass `preferLoaded` → server's loaded model wins over saved choice; modal-open `_loadModels()` keeps saved; manual pick stands until next switch/test.
+- Proxy contract extended: `{ models, loaded }`; `src/llm.js` `listModels` returns both (`extractLoadedModel`); 502 body gains `loaded: null`. Dev README documents it, version line removed (single source = `@version` in JS).
+- Verified: proxy returns `loaded: peculiar-ragdoll/Sharp-Spark-X2.6-4B-GGUF`; browser test — Test → loaded model selected + mirrored; manual pick + reopen keeps saved.
 
 ## Immediate Next Actions
-1. User commits v0.1.1.1 (LLM connection manager + Settings X-close); add untracked `plugins/` + `src/plugins.js`.
+1. User commits v0.1.1.2 (LLM connection manager + loaded-model auto-pick); add untracked `plugins/`, `plugins-dev/`, `src/plugins.js`.
 2. `POST /api/notes/5/reprocess` against a live model server: verify 10-bullet render + card flicker on a real transition.
 3. Awaiting user decision (don't start unprompted): rail-clear width 900–1148px; Settings row `maxKeyPoints`; dedupe re-derive on source edit; skip no-op PATCH; wrap long URLs; reduced-motion flicker gate; dead `promptForRetag` branch.

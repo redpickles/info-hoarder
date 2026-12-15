@@ -219,17 +219,20 @@ async function handle(req, res, url) {
   }
 
   // ---- LLM connection (llm-connection-manager plugin) -----------------------
-  // The plugin's proxy contract: POST { baseUrl, apiKey? } -> { models: string[] }.
-  // It runs on this origin, so the browser never needs CORS from the LLM server.
+  // The plugin's proxy contract: POST { baseUrl, apiKey? } -> { models: string[],
+  // loaded: string|null } (`loaded` names the server's loaded model, for the
+  // plugin's auto-pick on switch/test). It runs on this origin, so the browser
+  // never needs CORS from the LLM server.
   // Any non-2xx reads as "not connected", so failures answer 502 with an empty list.
   if (route === '/api/llm/models' && method === 'POST') {
     const body = await readBody(req);
     const baseUrl = String(body.baseUrl || '').trim();
     if (!baseUrl) return bad(res, 'Missing base URL.');
     try {
-      return ok(res, { models: await listModels(baseUrl, String(body.apiKey || '')) });
+      const { models, loaded } = await listModels(baseUrl, String(body.apiKey || ''));
+      return ok(res, { models, loaded });
     } catch (e) {
-      return send(res, 502, { models: [], error: e.message });
+      return send(res, 502, { models: [], loaded: null, error: e.message });
     }
   }
 

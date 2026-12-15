@@ -99,7 +99,10 @@ function extractModels(data) {
   return [...new Set(ids)].sort();
 }
 
-/** List the models a server offers, for the Settings panel's proxy route. */
+/** List the models a server offers, for the Settings panel's proxy route.
+ *  Returns `{ models, loaded }`: `loaded` is the id of the server's currently
+ *  loaded model (Unsloth marks entries `loaded: true`), or null when none /
+ *  unknown — the plugin uses it to auto-pick the loaded model on switch/test. */
 export async function listModels(baseUrl, apiKey = '') {
   const base = String(baseUrl || '').trim();
   if (!base) throw new Error('Missing base URL.');
@@ -112,7 +115,28 @@ export async function listModels(baseUrl, apiKey = '') {
     throw new Error(hint(e, { baseUrl: base }));
   }
   if (!res.ok) throw new Error(hintStatus(res.status, await res.text().catch(() => ''), { baseUrl: base }));
-  return extractModels(await res.json().catch(() => null));
+  const data = await res.json().catch(() => null);
+  return { models: extractModels(data), loaded: extractLoadedModel(data) };
+}
+
+// The loaded model's id, from whatever shape the server answered with: a
+// top-level `loaded` id, an entry with `loaded: true`, or `status.value ===
+// "loaded"` (Unsloth's shapes). Null when nothing is loaded or not reported.
+function extractLoadedModel(data) {
+  if (data && typeof data === 'object' && typeof data.loaded === 'string') return data.loaded;
+  let entries = [];
+  if (Array.isArray(data)) entries = data;
+  else if (data && typeof data === 'object') {
+    if (Array.isArray(data.data)) entries = data.data;
+    else if (Array.isArray(data.models)) entries = data.models;
+  }
+  for (const entry of entries) {
+    if (entry && typeof entry === 'object') {
+      if (entry.loaded === true) return entry.id || null;
+      if (entry.status && entry.status.value === 'loaded') return entry.id || null;
+    }
+  }
+  return null;
 }
 
 function hint(e, p) {
