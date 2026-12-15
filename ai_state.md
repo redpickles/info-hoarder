@@ -11,7 +11,7 @@
 - Config: `config.json` (committed defaults) ← `config.local.json` (git-ignored; `saveLocal()` merges patches and force-reloads config).
 
 ## Status & Constraints
-- v0.2.1.2 uncommitted (shadow-DOM "/" fix); v0.2.1.1 committed. Spec doc deleted by user after committing.
+- v0.2.1.3 uncommitted (base-URL `/v1` auto-append); v0.2.1.1 committed. Spec doc deleted by user after committing.
 - Config is cached -> restart after any change.
 - Never break: raw text stored before the LLM runs; LLM failure -> `failed` + "Re-file with LLM"; page-fetch failure keeps the link `ready` with the error in the summary. `db.requeueStale()` re-queues stuck notes.
 - Caps live in `config.json`; `maxKeyPoints`/`maxBodyChars` aren't in Settings. Never edit `config.local.json` without approval.
@@ -39,6 +39,7 @@ v0.2.1.0 (committed b6c420a): web search in chat.
 - Verified: 29/29 unit checks (`%TEMP%\opencode\ws-test.mjs`); live Unsloth -> searched:true, real results. UI globe/chip not browser-verified yet.
 - v0.2.1.1 (committed): borderless chip (no 🌐), borderless/smaller/gray globe — emoji graying needs `filter: grayscale(1)`; plain `<button>` keeps the UA border unless `border: none`.
 - v0.2.1.2 (uncommitted): global keydown handler checks `e.composedPath()` for INPUT/TEXTAREA/SELECT, not `document.activeElement` — plugin inputs sit in an open shadow root where activeElement is the host, so "/" used to hijack focus to `#search` (verified in browser).
+- v0.2.1.3 (uncommitted): `apiBase()` in `src/llm.js` strips trailing slashes and appends missing `/v1`; `chatUrl` + `modelsUrl` share it, so base URLs with or without `/v1` both work (verified: stubbed fetch -> `/v1/chat/completions`; live `listModels` -> 13 models both forms). Needs server restart.
 
 ## Immediate Next Actions
 1. Browser check: globe toggle persistence + chip rendering on a searched turn.

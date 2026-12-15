@@ -1,6 +1,6 @@
 # Info Hoarder
 
-**Version 0.2.1.2**
+**Version 0.2.1.3**
 
 Paste a URL, paste a thought, hit save. An LLM reads it, titles it, categorizes it, tags it,
 and files it. Later you type a keyword and it comes back.
@@ -31,7 +31,8 @@ Then have an LLM server ready and add it in the app:
 - Any other OpenAI-compatible endpoint works too (Ollama, vLLM, llama.cpp, clouds…).
 
 Open **Settings → LLM connection** and add one or more profiles: a name, a base URL, and that
-connection's API key. The circled row is the **active** connection — it files every note. Profiles
+connection's API key. A base URL works with or without a trailing `/v1` — the app appends it when
+missing. The circled row is the **active** connection — it files every note. Profiles
 live in your browser (managed by the `llm-connection-manager` plugin in `plugins/`), each keeps its
 own key, and the active one is mirrored to git-ignored `config.local.json` so filings survive
 restarts. Test the connection from the panel; the model dropdown lists what the server offers, or

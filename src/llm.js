@@ -234,11 +234,19 @@ async function streamOnce(conn, messages, opts, onDelta, attempt = {}) {
   return { content, reasoning, model: model || conn.model || '', usage, ms: Date.now() - t0, markerSent, stopped: !!opts.signal?.aborted };
 }
 
+// Base-URL rule shared with the plugin's proxy consumers: trailing slashes
+// are stripped and a missing /v1 prefix is added, so both
+// "http://host:8888" and "http://host:8888/v1" work.
+function apiBase(baseUrl) {
+  const base = String(baseUrl).trim().replace(/\/+$/, '');
+  return base.endsWith('/v1') ? base : `${base}/v1`;
+}
+
 function chatUrl(conn) {
   if (!conn || !conn.baseUrl) {
     throw new Error('No LLM connection configured. Open Settings → LLM connection and add one.');
   }
-  return conn.baseUrl.replace(/\/+$/, '') + '/chat/completions';
+  return apiBase(conn.baseUrl) + '/chat/completions';
 }
 
 function chatBody(conn, messages, opts, stream, { fields = null, plain = false, toolChoiceNone = false } = {}) {
@@ -276,11 +284,8 @@ function chatBody(conn, messages, opts, stream, { fields = null, plain = false, 
   return body;
 }
 
-// Model-list URL rule, identical to the llm-connection-manager plugin: a base
-// URL may end in /v1 already; trailing slashes are stripped first.
 function modelsUrl(baseUrl) {
-  const base = baseUrl.trim().replace(/\/+$/, '');
-  return base.endsWith('/v1') ? `${base}/models` : `${base}/v1/models`;
+  return `${apiBase(baseUrl)}/models`;
 }
 
 // Lenient model-id extraction — the same shapes the plugin accepts: OpenAI's
