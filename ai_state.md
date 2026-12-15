@@ -11,7 +11,7 @@
 - Config: `config.json` (committed defaults) ← `config.local.json` (git-ignored; `saveLocal()` merges patches and force-reloads config).
 
 ## Status & Constraints
-- v0.2.1.1 uncommitted (chip/globe border polish); v0.2.1.0 committed (web search). Spec doc deleted by user after committing.
+- v0.2.1.2 uncommitted (shadow-DOM "/" fix); v0.2.1.1 committed. Spec doc deleted by user after committing.
 - Config is cached -> restart after any change.
 - Never break: raw text stored before the LLM runs; LLM failure -> `failed` + "Re-file with LLM"; page-fetch failure keeps the link `ready` with the error in the summary. `db.requeueStale()` re-queues stuck notes.
 - Caps live in `config.json`; `maxKeyPoints`/`maxBodyChars` aren't in Settings. Never edit `config.local.json` without approval.
@@ -37,7 +37,8 @@ v0.2.1.0 (committed b6c420a): web search in chat.
 - UI: globe toggle (`localStorage` `infohoarder.webSearch`, default off); `.search-chip` on proven searches. `server.js` passes `webSearch`/`forceSearch`; SSE headers `no-cache, no-transform` + `x-accel-buffering: no`.
 - Gotchas: token-jump detector is diluted by big note context — the comment/event-line detector is what fires on Unsloth. The 4B model sometimes answers from memory anyway; searched:false then is correct, not a bug. No API deletes chat messages — e2e tests leave a message pair in note 49's thread.
 - Verified: 29/29 unit checks (`%TEMP%\opencode\ws-test.mjs`); live Unsloth -> searched:true, real results. UI globe/chip not browser-verified yet.
-- v0.2.1.1 (uncommitted): borderless chip (no 🌐), borderless/smaller/gray globe — emoji graying needs `filter: grayscale(1)`; plain `<button>` keeps the UA border unless `border: none`.
+- v0.2.1.1 (committed): borderless chip (no 🌐), borderless/smaller/gray globe — emoji graying needs `filter: grayscale(1)`; plain `<button>` keeps the UA border unless `border: none`.
+- v0.2.1.2 (uncommitted): global keydown handler checks `e.composedPath()` for INPUT/TEXTAREA/SELECT, not `document.activeElement` — plugin inputs sit in an open shadow root where activeElement is the host, so "/" used to hijack focus to `#search` (verified in browser).
 
 ## Immediate Next Actions
 1. Browser check: globe toggle persistence + chip rendering on a searched turn.

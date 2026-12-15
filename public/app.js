@@ -999,7 +999,9 @@ document.addEventListener('change', async (e) => {
 });
 
 document.addEventListener('keydown', (e) => {
-  const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName);
+  // Plugin inputs live inside shadow roots, where document.activeElement is
+  // the host element — check the full composed path instead.
+  const typing = e.composedPath().some((el) => /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName ?? ''));
   if (e.key === 'Escape') { closeDetail(); $('#modal').classList.add('hidden'); return; }
   if (typing) return;
   if (e.key === 'i') { e.preventDefault(); $('#input').focus(); }
