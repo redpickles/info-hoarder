@@ -153,7 +153,14 @@ main { display: grid; grid-template-columns: 210px 1fr; gap: 18px; padding: 0 18
 }
 .badge.url { color: #9fc4f2; border-color: #35426b; }
 .badge.note { color: #c9b7f0; border-color: #4a3d6b; }
-.badge.processing { color: var(--accent-2); border-color: #5a4f2c; }
+/* "filing…" badge: same shimmer sweep as the chat "Thinking…" bubble. */
+.badge.processing {
+  border-color: #5a4f2c;
+  background: linear-gradient(100deg, var(--accent-2) 40%, #ffe9b8 50%, var(--accent-2) 60%);
+  background-size: 200% 100%;
+  -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent;
+  animation: msg-shimmer 1.6s linear infinite;
+}
 .badge.failed { color: #ffa1a1; border-color: #6b3232; }
 .card-summary { color: var(--muted); font-size: 13.6px; margin-top: 5px; overflow-wrap: anywhere; }
 .card-summary mark { color: #ffe6b0; }
