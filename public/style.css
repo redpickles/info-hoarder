@@ -202,8 +202,10 @@ textarea.line[data-field=summary] { min-height: 150px; }
 }
 .sheet {
   width: min(760px, 100%); background: var(--bg-2); border: 1px solid var(--line);
-  border-radius: 14px; padding: 20px 22px 26px;
+  border-radius: 14px; padding: 20px 22px 26px; position: relative;
 }
+/* Close button pinned to the sheet's top-right corner (outside clicks do not close the modal) */
+.sheet .modal-x { position: absolute; top: 14px; right: 14px; padding: 3px 9px; font-size: 15px; line-height: 1; }
 .sheet h2 { margin: 0 0 6px; }
 .sheet p.lead { color: var(--muted); font-size: 13px; margin: 0 0 16px; }
 .row { display: grid; grid-template-columns: 130px 1fr; gap: 10px; align-items: center; margin: 8px 0; }

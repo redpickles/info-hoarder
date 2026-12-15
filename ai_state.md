@@ -11,7 +11,7 @@
 - Config: `config.json` (committed defaults) ← `config.local.json` (git-ignored; `saveLocal()` merges patches and force-reloads config).
 
 ## Status & Constraints
-- v0.1.1.0 (LLM connection manager) implemented + verified, **uncommitted**. HEAD `f5e25f4`. `plugins/` + `src/plugins.js` untracked.
+- v0.1.1.1 (LLM connection manager + Settings X-close) implemented + verified, **uncommitted**. HEAD `f5e25f4`. `plugins/` + `src/plugins.js` untracked.
 - Server restarted on 8787 with the new code; config is cached → restart after any change.
 - Never break: raw text is stored before the LLM runs; LLM failure → `failed` + "Re-file with LLM"; page-fetch failure keeps the link `ready` with the error in the summary. `db.requeueStale()` at startup re-queues stuck notes.
 - Caps live in `config.json`; `maxKeyPoints`/`maxBodyChars` not in Settings. Never edit `config.local.json` values without approval.
@@ -38,8 +38,9 @@ v0.1.1.0 (uncommitted): built-in LLM connection system replaced by `plugins/llm-
 - New: `src/plugins.js` + `GET /plugins/<name>/<file>` + `POST /api/llm/models` + `GET/POST /api/llm/active`; reworked `src/config.js`/`src/llm.js`/`src/capture.js`; frontend: `#llm-pick` button, Settings mounts the plugin, event listener mirrors the active connection, seeding keeps the label, CSS theme vars map the plugin onto the app palette; cli/probe/config/README cleaned of provider ids; version → 0.1.1.0.
 - Verified: `node --check` all; live API tests (llm block, active merge, proxy 502, plugin 200); browser test — panel mounts, seeds "Unsloth Studio (local)" with key, active; only error is the expected 502 (model server down).
 - Favicon: `public/favicon.svg` removed, `public/favicon.ico` added; `index.html` icon link updated to `/favicon.ico` (server MIME map already covers `.ico`). Folded into the uncommitted 0.1.1.0 batch — no version bump.
+- Settings modal: X button (`.modal-x`, `data-close`) pinned top-right of the sheet; the `#modal` backdrop click-to-close listener was removed — only X / footer Close / Escape / Save dismiss it. Version → 0.1.1.1.
 
 ## Immediate Next Actions
-1. User commits v0.1.1.0 (`v0.1.1.0 LLM connection managed by llm-connection-manager plugin`); add untracked `plugins/` + `src/plugins.js`.
+1. User commits v0.1.1.1 (LLM connection manager + Settings X-close); add untracked `plugins/` + `src/plugins.js`.
 2. `POST /api/notes/5/reprocess` against a live model server: verify 10-bullet render + card flicker on a real transition.
 3. Awaiting user decision (don't start unprompted): rail-clear width 900–1148px; Settings row `maxKeyPoints`; dedupe re-derive on source edit; skip no-op PATCH; wrap long URLs; reduced-motion flicker gate; dead `promptForRetag` branch.

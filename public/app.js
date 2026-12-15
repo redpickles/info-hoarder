@@ -461,6 +461,7 @@ function reasonNote(n) {
 
 function settingsHtml(settings) {
   return `<div class="sheet">
+    <button class="ghost modal-x" data-close title="Close">×</button>
     <h2>Settings</h2>
     <p class="lead">Connections are managed by the <span class="mono">llm-connection-manager</span> plugin. The active connection files every note; keys live in this browser and the active one is mirrored to the git-ignored <span class="mono">config.local.json</span>.</p>
 
@@ -655,8 +656,6 @@ $('#input').addEventListener('keydown', (e) => {
 });
 $('#search').addEventListener('input', debounce((e) => { state.q = e.target.value.trim(); loadList(); }, 220));
 $('#search').addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.target.value = ''; state.q = ''; loadList(); } });
-
-$('#modal').addEventListener('click', (e) => { if (e.target.id === 'modal') $('#modal').classList.add('hidden'); });
 
 document.addEventListener('change', async (e) => {
   if (e.target.id === 'import-file' && e.target.files[0]) {
