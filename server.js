@@ -188,7 +188,23 @@ async function handle(req, res, url) {
         const message = String(body.message ?? '').trim();
         if (!message) return bad(res, 'Type a message first.');
         if (!db.getNote(id)) return bad(res, 'No such note.', 404);
-        return ok(res, await chatAboutNote(id, message));
+        // Stream the answer as SSE events so the chat panel renders it live:
+        // {type:'delta', text} chunks, then {type:'done', ...} or {type:'error'}.
+        res.writeHead(200, {
+          'content-type': 'text/event-stream; charset=utf-8',
+          'cache-control': 'no-store',
+          'connection': 'keep-alive',
+        });
+        res.on('error', () => {}); // client hung up mid-stream: writes are harmless
+        const emit = (obj) => { if (!res.writableEnded) res.write(`data: ${JSON.stringify(obj)}\n\n`); };
+        try {
+          const out = await chatAboutNote(id, message, (text) => emit({ type: 'delta', text }));
+          emit({ type: 'done', ...out });
+        } catch (e) {
+          emit({ type: 'error', message: String(e?.message || e) });
+        }
+        res.end();
+        return;
       }
       if (sub === '/reprocess' && method === 'POST') {
         capture.reprocess(id);

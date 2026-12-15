@@ -11,7 +11,7 @@
 - Config: `config.json` (committed defaults) ← `config.local.json` (git-ignored; `saveLocal()` merges patches and force-reloads config).
 
 ## Status & Constraints
-- v0.2.0.2 (chat feature + panel fixes) implemented + verified, **uncommitted**. HEAD `b708068` (v0.2.0.0).
+- v0.2.0.3 (streaming chat replies) implemented + verified live, **uncommitted**. HEAD `6aaed0e`.
 - Config is cached -> restart after any change.
 - Never break: raw text is stored before the LLM runs; LLM failure → `failed` + "Re-file with LLM"; page-fetch failure keeps the link `ready` with the error in the summary. `db.requeueStale()` re-queues stuck notes.
 - Caps live in `config.json`; `maxKeyPoints`/`maxBodyChars` not in Settings. Never edit `config.local.json` values without approval.
@@ -29,18 +29,18 @@
 - Version lockstep: README line 3 + `package.json` together. Commit subject `v<version> <summary>`, body = bulleted file-level changes, ASCII `->`.
 - API shapes: `GET /api/notes/<id>` returns the note directly; `GET /api/notes` returns `{total, items, parsed}`; PATCH needs `content-type: application/json` or `readBody` no-ops with 200.
 - Reasoning budget: 0–4096 step 256, clamped; `chat()` injects `reasoning_budget` + `extra_body`. Probe-reason: puzzle at 0 vs slider; unreachable -> "PROBE INCONCLUSIVE".
-- Browser tests: tabs don't hot-reload CSS/JS; `boot()` async (~1300ms); wait >=400ms after height changes. PowerShell curl mangles JSON - POST via body file.
+- Browser tests: tabs don't hot-reload CSS/JS; `boot()` async (~1300ms); wait >=400ms after height changes. PowerShell curl mangles JSON - POST via body file; `Invoke-WebRequest` fails in non-interactive mode — use `node -e "fetch(...)"` for SSE/POST checks.
 
 ## Latest Session Delta
-v0.2.0.2 (uncommitted): chat with the LLM about a note + panel fixes.
-- `full_text` column (uncapped paste/fetch, `maxContentChars` cap for urls) + `chat_messages` table; ALTER + backfill migration in `db.js`; threaded through createNote/updateNote/import; export carries it via row spread.
-- `src/chat.js`: budget `maxChatChars` (config.json, 16000); whole text if it fits, else keyword-scored ~1200-char chunks in reading order; history capped 24 msgs / 6000 chars; persists only on success.
-- API `GET/POST /api/notes/:id/chat`. UI: Chat button between Save edits and Delete; `.chatpanel` slides out left of detail; Esc/close/delete close it. Assistant replies carry a `tok/s · model` footer (`meta` column, JSON; old rows null).
-- Verified: migration/backfill/cascade, HTTP 400 paths, browser UI. LLM round-trip unverified (LAN Unsloth 404'd); 8787 restarted with new code.
-- Fix + polish: closed `.chatpanel` was visible on wide windows (bar mid-screen) - `translateX(-105%)` only hides panels parked near the left edge. Closed state is now `translateX(100%)` tucked under the detail + `opacity: 0`, so it opens right-to-left from the detail. Width `min(available, max(420px, 55% of (vw - detail)))`. Never hide off-canvas panels with transform alone.
+v0.2.0.3 (uncommitted): chat replies stream in live instead of appearing all at once.
+- `src/llm.js`: `chatStream()` (SSE deltas via `onDelta`, `stream_options.include_usage`; JSON fallback if a server ignores the stream flag; reasoning-only fallback kept). `chat()` unchanged for capture/filing; body building shared via `chatBody()`.
+- `src/chat.js`: `chatAboutNote(id, message, onDelta)` now streams; still persists both sides only on success.
+- `server.js` `POST /api/notes/:id/chat` answers `text/event-stream` with `data:` events `{type:'delta'|'done'|'error'}`; validation errors stay plain JSON 400/404 before the stream starts; `res.on('error')` guard for client hang-ups.
+- UI `sendChat()` reads the SSE stream: shimmer "Thinking…" until first token, then caret (`.msg.streaming::after`) while growing; auto-scroll stays pinned to bottom unless user scrolled up; `done` adds the tok/s · model footer. Error event removes bubble + restores the question. Non-SSE JSON answer still renders in one go.
+- Verified: mock-server unit test (stream/JSON-fallback/reasoning-fallback), live LAN model round-trip (85 tok/s deltas + done), browser render + persistence after reopen. Test chat turns left in note 29's thread.
+- Also (same uncommitted batch, no extra version bump): `.chat-list` bottom padding 12px -> 26px so the last message keeps clear of the input box.
 
 ## Immediate Next Actions
-1. User commits v0.2.0.2 (chat panel fixes: visibility, slide direction, width, input height).
-2. Chat round-trip against a live model server (LAN Unsloth 404'd): confirm reply renders + thread persists.
-3. `POST /api/notes/5/reprocess` against a live model server: verify 10-bullet render + card flicker on a real transition.
+1. User commits v0.2.0.3 (streaming chat).
+2. `POST /api/notes/5/reprocess` against a live model server: verify 10-bullet render + card flicker on a real transition.
 3. Awaiting user decision (don't start unprompted): rail-clear widths, `maxKeyPoints` Settings row, dedupe on source edit, skip no-op PATCH, wrap long URLs, motion flicker gate, dead `promptForRetag`.

@@ -5,34 +5,8 @@ import { loadConfig } from './config.js';
  *  `conn` is the active connection from the Settings panel (llm-connection-manager):
  *  { name, baseUrl, apiKey, model }. */
 export async function chat(conn, messages, opts = {}) {
-  if (!conn || !conn.baseUrl) {
-    throw new Error('No LLM connection configured. Open Settings → LLM connection and add one.');
-  }
-  const url = conn.baseUrl.replace(/\/+$/, '') + '/chat/completions';
-
-  const body = {
-    messages,
-    temperature: opts.temperature ?? 0.2,
-    stream: false,
-  };
-  if (conn.model) body.model = conn.model;
-  if (opts.maxTokens) body.max_tokens = opts.maxTokens;
-
-  // "Reasoning budget" slider in Settings: 0..4096 tokens, steps of 256, 0 = disabled.
-  // reasoning_budget is the forward-looking spec knob: always sent (0 included = explicit
-  // "skip thinking"), at root and inside extra_body to mirror the OpenAI SDK, which unwraps
-  // extra_body to root for when this client migrates to it. Empirical 2026-10-18 verdict
-  // against FrogNano-4B on Unsloth Studio: it IGNORES reasoning_budget (and thinking_budget
-  // sizes, and reasoning_effort low/high — identical 10,932 reasoning chars for all of them),
-  // but honors enable_thinking as a hard on/off switch (false -> zero reasoning, ~3x faster).
-  // So the slider additionally drives the knob that works today: 0 = enable_thinking false,
-  // 256..4096 = thinking on plus thinking_budget for templates that support a cap. Servers
-  // that don't know a field ignore it, same as every OpenAI-compatible server does.
-  const budget = opts.reasoningBudget ?? loadConfig().reasoningBudget ?? 0;
-  body.reasoning_budget = budget;
-  body.enable_thinking = budget > 0;
-  if (budget > 0) body.thinking_budget = budget;
-  body.extra_body = { reasoning_budget: budget, enable_thinking: budget > 0, ...(budget > 0 ? { thinking_budget: budget } : {}) };
+  const url = chatUrl(conn);
+  const body = chatBody(conn, messages, opts, false);
 
   const headers = { 'content-type': 'application/json' };
   if (conn.apiKey) headers.authorization = `Bearer ${conn.apiKey}`;
@@ -66,8 +40,126 @@ export async function chat(conn, messages, opts = {}) {
   const usage = data?.usage ?? null;
   // Console monitor line: every LLM call prints its budget and reasoning size, so
   // moving the slider and re-filing a note shows the numbers change in the server window.
-  console.log(`[llm] ${conn.name || conn.baseUrl} budget=${budget} completion=${usage?.completion_tokens ?? '?'} reasoning_chars=${reasoning.length} ${Date.now() - t0}ms`);
+  console.log(`[llm] ${conn.name || conn.baseUrl} budget=${body.reasoning_budget} completion=${usage?.completion_tokens ?? '?'} reasoning_chars=${reasoning.length} ${Date.now() - t0}ms`);
   return { content, model: data?.model || conn.model || '', usage, reasoning_chars: reasoning.length, ms: Date.now() - t0 };
+}
+
+/** Streaming variant: asks for SSE deltas and forwards content chunks through
+ *  `onDelta(text)` as they arrive, so callers can render the reply line by line.
+ *  Returns the same shape as `chat()`. If a server ignores the stream flag and
+ *  answers with plain JSON, `onDelta` is called once with the whole text. */
+export async function chatStream(conn, messages, opts = {}, onDelta = () => {}) {
+  const url = chatUrl(conn);
+  const body = chatBody(conn, messages, opts, true);
+
+  const headers = { 'content-type': 'application/json' };
+  if (conn.apiKey) headers.authorization = `Bearer ${conn.apiKey}`;
+
+  let res;
+  const t0 = Date.now();
+  try {
+    res = await fetch(url, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify(body),
+      signal: AbortSignal.timeout(opts.timeoutMs ?? 180000),
+    });
+  } catch (e) {
+    throw new Error(hint(e, conn));
+  }
+
+  if (!res.ok) {
+    const raw = await res.text().catch(() => '');
+    throw new Error(hintStatus(res.status, raw, conn));
+  }
+
+  if (!(res.headers.get('content-type') || '').includes('text/event-stream')) {
+    // Server ignored the stream flag: one JSON answer, no deltas until now.
+    const data = await res.json().catch(() => null);
+    const msg = data?.choices?.[0]?.message;
+    const reasoning = typeof msg?.reasoning_content === 'string' ? msg.reasoning_content
+      : typeof msg?.reasoning === 'string' ? msg.reasoning : '';
+    let content = msg?.content ?? '';
+    if (!content && reasoning) content = reasoning;
+    if (!content) throw new Error(`Connection "${conn.name || conn.baseUrl}" returned an empty response.`);
+    onDelta(content);
+    const usage = data?.usage ?? null;
+    console.log(`[llm] ${conn.name || conn.baseUrl} budget=${body.reasoning_budget} completion=${usage?.completion_tokens ?? '?'} reasoning_chars=${reasoning.length} ${Date.now() - t0}ms`);
+    return { content, model: data?.model || conn.model || '', usage, reasoning_chars: reasoning.length, ms: Date.now() - t0 };
+  }
+
+  let content = '';
+  let reasoning = '';
+  let model = conn.model || '';
+  let usage = null;
+  let buf = '';
+  const decoder = new TextDecoder();
+  for await (const chunk of res.body) {
+    buf += decoder.decode(chunk, { stream: true });
+    let nl;
+    while ((nl = buf.indexOf('\n')) >= 0) {
+      const line = buf.slice(0, nl).trim();
+      buf = buf.slice(nl + 1);
+      if (!line.startsWith('data:')) continue; // skip comments and blank lines
+      const payload = line.slice(5).trim();
+      if (payload === '[DONE]') continue;
+      let ev;
+      try { ev = JSON.parse(payload); } catch { continue; }
+      if (ev.model) model = ev.model;
+      if (ev.usage) usage = ev.usage; // final chunk, when the server honors stream_options
+      const delta = ev.choices?.[0]?.delta;
+      if (!delta) continue;
+      if (typeof delta.content === 'string' && delta.content) {
+        content += delta.content;
+        onDelta(delta.content);
+      }
+      // Reasoning tokens arrive first when thinking is on; keep them for the
+      // empty-content fallback below (mirrors chat()) but never show them.
+      if (typeof delta.reasoning_content === 'string') reasoning += delta.reasoning_content;
+      else if (typeof delta.reasoning === 'string') reasoning += delta.reasoning;
+    }
+  }
+
+  if (!content && reasoning) { content = reasoning; onDelta(reasoning); }
+  if (!content) throw new Error(`Connection "${conn.name || conn.baseUrl}" returned an empty response.`);
+  console.log(`[llm] ${conn.name || conn.baseUrl} budget=${body.reasoning_budget} completion=${usage?.completion_tokens ?? '?'} reasoning_chars=${reasoning.length} ${Date.now() - t0}ms`);
+  return { content, model: model || conn.model || '', usage, reasoning_chars: reasoning.length, ms: Date.now() - t0 };
+}
+
+function chatUrl(conn) {
+  if (!conn || !conn.baseUrl) {
+    throw new Error('No LLM connection configured. Open Settings → LLM connection and add one.');
+  }
+  return conn.baseUrl.replace(/\/+$/, '') + '/chat/completions';
+}
+
+function chatBody(conn, messages, opts, stream) {
+  const body = {
+    messages,
+    temperature: opts.temperature ?? 0.2,
+    stream,
+  };
+  if (conn.model) body.model = conn.model;
+  if (opts.maxTokens) body.max_tokens = opts.maxTokens;
+  if (stream) body.stream_options = { include_usage: true };
+
+  // "Reasoning budget" slider in Settings: 0..4096 tokens, steps of 256, 0 = disabled.
+  // reasoning_budget is the forward-looking spec knob: always sent (0 included = explicit
+  // "skip thinking"), at root and inside extra_body to mirror the OpenAI SDK, which unwraps
+  // extra_body to root for when this client migrates to it. Empirical 2026-10-18 verdict
+  // against FrogNano-4B on Unsloth Studio: it IGNORES reasoning_budget (and thinking_budget
+  // sizes, and reasoning_effort low/high — identical 10,932 reasoning chars for all of them),
+  // but honors enable_thinking as a hard on/off switch (false -> zero reasoning, ~3x faster).
+  // So the slider additionally drives the knob that works today: 0 = enable_thinking false,
+  // 256..4096 = thinking on plus thinking_budget for templates that support a cap. Servers
+  // that don't know a field ignore it, same as every OpenAI-compatible server does.
+  const budget = opts.reasoningBudget ?? loadConfig().reasoningBudget ?? 0;
+  body.reasoning_budget = budget;
+  body.enable_thinking = budget > 0;
+  if (budget > 0) body.thinking_budget = budget;
+  body.extra_body = { reasoning_budget: budget, enable_thinking: budget > 0, ...(budget > 0 ? { thinking_budget: budget } : {}) };
+
+  return body;
 }
 
 // Model-list URL rule, identical to the llm-connection-manager plugin: a base

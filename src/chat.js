@@ -1,5 +1,5 @@
 import { getNote, addChatMessage, chatHistory } from './db.js';
-import { chat } from './llm.js';
+import { chatStream } from './llm.js';
 import { loadConfig, activeConnection } from './config.js';
 
 // Chat with the LLM about one note's full text. The text handed to the model is
@@ -85,8 +85,10 @@ function historyMessages(noteId) {
   return out;
 }
 
-/** Answer one chat turn about a note and persist both sides of it. */
-export async function chatAboutNote(id, message) {
+/** Answer one chat turn about a note and persist both sides of it. The reply is
+ *  streamed: every content chunk is forwarded through `onDelta` as it arrives;
+ *  both sides are persisted only once the whole answer succeeded. */
+export async function chatAboutNote(id, message, onDelta = () => {}) {
   const note = getNote(id);
   if (!note) throw new Error('No such note.');
   const conn = activeConnection();
@@ -104,7 +106,7 @@ export async function chatAboutNote(id, message) {
     mode === 'chunks' ? 'The note is longer than what fits in one answer; below are the excerpts most relevant to the question, in order. If the answer is not in them, say so.' : '',
   ].filter(Boolean).join('\n');
 
-  const out = await chat(conn, [
+  const out = await chatStream(conn, [
     { role: 'system', content: `You are chatting with the user about a note saved in their personal knowledge base (Info Hoarder).\n${meta}\nAnswer from the note text below. If the answer is not in the text, say you cannot find it there — never invent. Be concise and direct.\n\nNote text:\n"""\n${text}\n"""` },
     ...historyMessages(note.id),
     { role: 'user', content: message },
@@ -112,7 +114,7 @@ export async function chatAboutNote(id, message) {
     temperature: cfg.temperature ?? 0.2,
     maxTokens: 2000,
     timeoutMs: 180000,
-  });
+  }, onDelta);
 
   addChatMessage(note.id, 'user', message);
   const secs = out.ms > 0 ? out.ms / 1000 : 0;

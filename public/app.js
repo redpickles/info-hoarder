@@ -421,19 +421,30 @@ async function sendChat() {
   state.chatBusy = true;
   $('.msg.intro')?.remove();
   const mine = addMsg('user', message);
-  const thinking = addMsg('bot thinking', 'Thinking…');
   scrollChat();
   try {
-    const out = await api(`/api/notes/${id}/chat`, { method: 'POST', body: JSON.stringify({ message }) });
-    thinking.remove();
-    const bits = [];
-    if (out.tok_s) bits.push(`${out.tok_s} tok/s`);
-    if (out.model) bits.push(out.model);
-    const reply = addMsg('bot', out.reply, bits.join(' · ') || null);
-    if (out.mode === 'chunks' && reply) reply.title = `Answered from ${out.chunks} relevant excerpts`;
-    scrollChat();
+    const res = await fetch(`/api/notes/${id}/chat`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ message }),
+    });
+    if (!res.ok) {
+      const data = await res.json().catch(() => null);
+      throw new Error(data?.error || `HTTP ${res.status}`);
+    }
+    if ((res.headers.get('content-type') || '').includes('text/event-stream')) {
+      await streamReply(res.body);
+    } else {
+      // Older server shape: one JSON answer, rendered at once.
+      const out = await res.json();
+      const bits = [];
+      if (out.tok_s) bits.push(`${out.tok_s} tok/s`);
+      if (out.model) bits.push(out.model);
+      const reply = addMsg('bot', out.reply, bits.join(' · ') || null);
+      if (out.mode === 'chunks' && reply) reply.title = `Answered from ${out.chunks} relevant excerpts`;
+      scrollChat();
+    }
   } catch (e) {
-    thinking.remove();
     mine?.remove();
     input.value = message; // put the question back so it can be retried
     toast(esc(e.message), true);
@@ -441,6 +452,62 @@ async function sendChat() {
     state.chatBusy = false;
     $('#chat-input')?.focus();
   }
+}
+
+// Render one streamed reply: delta events grow the bubble live (shimmer until
+// the first token, then a blinking caret), the done event adds the footer.
+// Throws on an error event so the caller can restore the question.
+async function streamReply(body) {
+  const list = $('.chat-list');
+  const wrap = document.createElement('div');
+  wrap.className = 'msgwrap bot';
+  const bubble = document.createElement('div');
+  bubble.className = 'msg bot thinking';
+  bubble.textContent = 'Thinking…';
+  wrap.append(bubble);
+  list?.appendChild(wrap);
+
+  let text = '';
+  const decoder = new TextDecoder();
+  let buf = '';
+  const reader = body.getReader();
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    buf += decoder.decode(value, { stream: true });
+    let nl;
+    while ((nl = buf.indexOf('\n')) >= 0) {
+      const line = buf.slice(0, nl).trim();
+      buf = buf.slice(nl + 1);
+      if (!line.startsWith('data:')) continue;
+      let ev;
+      try { ev = JSON.parse(line.slice(5).trim()); } catch { continue; }
+      if (ev.type === 'delta') {
+        if (!text) { bubble.classList.remove('thinking'); bubble.classList.add('streaming'); }
+        text += ev.text;
+        bubble.textContent = text;
+        // Stay pinned to the bottom unless the reader scrolled up.
+        if (list && list.scrollHeight - list.scrollTop - list.clientHeight < 60) list.scrollTop = list.scrollHeight;
+      } else if (ev.type === 'done') {
+        bubble.classList.remove('streaming');
+        const bits = [];
+        if (ev.tok_s) bits.push(`${ev.tok_s} tok/s`);
+        if (ev.model) bits.push(ev.model);
+        if (bits.length) {
+          const m = document.createElement('div');
+          m.className = 'msg-meta';
+          m.textContent = bits.join(' · ');
+          wrap.append(m);
+        }
+        if (ev.mode === 'chunks') bubble.title = `Answered from ${ev.chunks} relevant excerpts`;
+        scrollChat();
+      } else if (ev.type === 'error') {
+        wrap.remove();
+        throw new Error(ev.message || 'Chat failed.');
+      }
+    }
+  }
+  if (!text) wrap.remove(); // stream ended with nothing: leave no empty bubble
 }
 
 // ---------------------------------------------------------------- queue

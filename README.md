@@ -1,6 +1,6 @@
 # Info Hoarder
 
-**Version 0.2.0.2**
+**Version 0.2.0.3**
 
 Paste a URL, paste a thought, hit save. An LLM reads it, titles it, categorizes it, tags it,
 and files it. Later you type a keyword and it comes back.
@@ -73,8 +73,10 @@ type an id when it lists nothing.
 - **Chat.** The detail panel's `Chat` button (between Save edits and Delete) slides a chat panel
   out to the left of the note: ask the LLM anything about the note's text. The full text is handed
   to the model when it fits `maxChatChars` (16 000); longer notes are answered from the excerpts
-  most relevant to your question. Threads are stored per note in the vault and reappear when you
-  reopen the chat; each reply shows the model used and its generation speed (tok/s) underneath.
+  most relevant to your question. Replies stream in as the model writes them (server-sent events),
+  so text appears progressively with a caret while generating. Threads are stored per note in the
+  vault and reappear when you reopen the chat; each reply shows the model used and its generation
+  speed (tok/s) underneath.
 - **Detail panel** slides in on the right, up to 920 px wide (capped at 96% of the window, so it
   narrows on smaller screens). Summary and Key points sit side by side as tabs: click one to read
   it, the other hides, and the tab you were last reading is kept for the next note you open. The
@@ -116,9 +118,9 @@ connection is active in Settings, so fixing the connection is enough to unstick 
 | `src/db.js` | schema, FTS5 index + triggers, tags |
 | `src/search.js` | query language, bm25 ranking, related notes |
 | `src/capture.js` | queue, page fetch, LLM filing, dedupe |
-| `src/chat.js` | chat with the LLM about a note: context budget + relevant excerpts |
+| `src/chat.js` | chat with the LLM about a note: context budget + relevant excerpts, streamed |
 | `src/fetchpage.js` | readable-text extraction |
-| `src/llm.js` | OpenAI-compatible client + friendly errors |
+| `src/llm.js` | OpenAI-compatible client (streaming + one-shot) + friendly errors |
 | `src/plugins.js` | plugin lookup: `plugins/` vs `plugins-dev/`, highest version wins |
 | `src/prompts.js` | the filing prompts |
 | `plugins/` | the `llm-connection-manager` plugin the Settings panel runs |
