@@ -67,7 +67,7 @@ export async function chat(conn, messages, opts = {}) {
   // Console monitor line: every LLM call prints its budget and reasoning size, so
   // moving the slider and re-filing a note shows the numbers change in the server window.
   console.log(`[llm] ${conn.name || conn.baseUrl} budget=${budget} completion=${usage?.completion_tokens ?? '?'} reasoning_chars=${reasoning.length} ${Date.now() - t0}ms`);
-  return { content, model: data?.model || conn.model || '', usage, reasoning_chars: reasoning.length };
+  return { content, model: data?.model || conn.model || '', usage, reasoning_chars: reasoning.length, ms: Date.now() - t0 };
 }
 
 // Model-list URL rule, identical to the llm-connection-manager plugin: a base

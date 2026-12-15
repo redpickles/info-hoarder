@@ -1,6 +1,6 @@
 # Info Hoarder
 
-**Version 0.2.0.0**
+**Version 0.2.0.2**
 
 Paste a URL, paste a thought, hit save. An LLM reads it, titles it, categorizes it, tags it,
 and files it. Later you type a keyword and it comes back.
@@ -74,7 +74,7 @@ type an id when it lists nothing.
   out to the left of the note: ask the LLM anything about the note's text. The full text is handed
   to the model when it fits `maxChatChars` (16 000); longer notes are answered from the excerpts
   most relevant to your question. Threads are stored per note in the vault and reappear when you
-  reopen the chat.
+  reopen the chat; each reply shows the model used and its generation speed (tok/s) underneath.
 - **Detail panel** slides in on the right, up to 920 px wide (capped at 96% of the window, so it
   narrows on smaller screens). Summary and Key points sit side by side as tabs: click one to read
   it, the other hides, and the tab you were last reading is kept for the next note you open. The

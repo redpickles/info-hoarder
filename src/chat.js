@@ -115,6 +115,9 @@ export async function chatAboutNote(id, message) {
   });
 
   addChatMessage(note.id, 'user', message);
-  addChatMessage(note.id, 'assistant', out.content);
-  return { reply: out.content, mode, chunks, model: out.model };
+  const secs = out.ms > 0 ? out.ms / 1000 : 0;
+  const tokS = out.usage?.completion_tokens && secs ? Math.round((out.usage.completion_tokens / secs) * 10) / 10 : null;
+  addChatMessage(note.id, 'assistant', out.content,
+    JSON.stringify({ model: out.model, tok_s: tokS, completion_tokens: out.usage?.completion_tokens ?? null }));
+  return { reply: out.content, mode, chunks, model: out.model, tok_s: tokS };
 }

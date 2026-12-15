@@ -104,6 +104,9 @@ export function init(dbPath) {
     );
     CREATE INDEX IF NOT EXISTS idx_chat_note ON chat_messages(note_id, id);
   `);
+  // Per-message meta (assistant replies: model + tok/s), added after first release.
+  const chatCols = db.prepare('PRAGMA table_info(chat_messages)').all().map((c) => c.name);
+  if (!chatCols.includes('meta')) db.exec('ALTER TABLE chat_messages ADD COLUMN meta TEXT');
 
   return db;
 }
@@ -163,15 +166,15 @@ export function createNote({ kind, body, raw_input = null, full_text = null, sou
   return Number(info.lastInsertRowid);
 }
 
-export function addChatMessage(noteId, role, content) {
+export function addChatMessage(noteId, role, content, meta = null) {
   const at = nowIso();
-  const info = getDb().prepare('INSERT INTO chat_messages (note_id, role, content, created_at) VALUES (?, ?, ?, ?)')
-    .run(Number(noteId), role, content, at);
-  return { id: Number(info.lastInsertRowid), note_id: Number(noteId), role, content, created_at: at };
+  const info = getDb().prepare('INSERT INTO chat_messages (note_id, role, content, meta, created_at) VALUES (?, ?, ?, ?, ?)')
+    .run(Number(noteId), role, content, meta, at);
+  return { id: Number(info.lastInsertRowid), note_id: Number(noteId), role, content, meta, created_at: at };
 }
 
 export function chatHistory(noteId, limit = 200) {
-  return getDb().prepare('SELECT id, role, content, created_at FROM chat_messages WHERE note_id = ? ORDER BY id DESC LIMIT ?')
+  return getDb().prepare('SELECT id, role, content, meta, created_at FROM chat_messages WHERE note_id = ? ORDER BY id DESC LIMIT ?')
     .all(Number(noteId), limit).reverse();
 }
 

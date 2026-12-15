@@ -364,7 +364,7 @@ async function openChat(id) {
     const out = await api(`/api/notes/${id}/chat`);
     const list = $('.chat-list');
     if (!out.messages.length) list.innerHTML = '<div class="msg bot intro">Ask anything about this note.</div>';
-    for (const m of out.messages) addMsg(m.role === 'assistant' ? 'bot' : 'user', m.content);
+    for (const m of out.messages) addMsg(m.role === 'assistant' ? 'bot' : 'user', m.content, metaLine(m));
     scrollChat();
     $('#chat-input').focus();
   } catch (e) { toast(esc(e.message), true); }
@@ -375,14 +375,35 @@ function closeChat() {
   state.chatNoteId = null;
 }
 
-function addMsg(cls, text) {
+function addMsg(cls, text, meta) {
   const list = $('.chat-list');
   if (!list) return null;
-  const el = document.createElement('div');
-  el.className = `msg ${cls}`;
-  el.textContent = text;
-  list.appendChild(el);
-  return el;
+  const bubble = document.createElement('div');
+  bubble.className = `msg ${cls}`;
+  bubble.textContent = text;
+  if (meta) {
+    // Footer lives outside the bubble box, under it, right-aligned to its edge.
+    const wrap = document.createElement('div');
+    wrap.className = `msgwrap ${cls.split(' ')[0]}`;
+    const m = document.createElement('div');
+    m.className = 'msg-meta';
+    m.textContent = meta;
+    wrap.append(bubble, m);
+    list.appendChild(wrap);
+  } else list.appendChild(bubble);
+  return bubble;
+}
+
+// "12.3 tok/s · model" line under a stored assistant reply; null when unknown.
+function metaLine(m) {
+  if (m.role !== 'assistant' || !m.meta) return null;
+  try {
+    const p = JSON.parse(m.meta);
+    const bits = [];
+    if (p.tok_s) bits.push(`${p.tok_s} tok/s`);
+    if (p.model) bits.push(p.model);
+    return bits.join(' · ') || null;
+  } catch { return null; }
 }
 
 function scrollChat() {
@@ -404,8 +425,12 @@ async function sendChat() {
   scrollChat();
   try {
     const out = await api(`/api/notes/${id}/chat`, { method: 'POST', body: JSON.stringify({ message }) });
-    thinking.textContent = out.reply;
-    if (out.mode === 'chunks') thinking.title = `Answered from ${out.chunks} relevant excerpts`;
+    thinking.remove();
+    const bits = [];
+    if (out.tok_s) bits.push(`${out.tok_s} tok/s`);
+    if (out.model) bits.push(out.model);
+    const reply = addMsg('bot', out.reply, bits.join(' · ') || null);
+    if (out.mode === 'chunks' && reply) reply.title = `Answered from ${out.chunks} relevant excerpts`;
     scrollChat();
   } catch (e) {
     thinking.remove();
