@@ -11,7 +11,7 @@
 - Config: `config.json` (committed defaults) ← `config.local.json` (git-ignored; `saveLocal()` merges patches and force-reloads config).
 
 ## Status & Constraints
-- v0.2.0.5 (source URL only for bare links) implemented + verified, **uncommitted**. v0.2.0.4 batch committed by user.
+- v0.2.0.6 (`Source:` header claim) implemented + verified, **uncommitted**. v0.2.0.5 batch committed by user.
 - Config is cached -> restart after any change.
 - Never break: raw text is stored before the LLM runs; LLM failure → `failed` + "Re-file with LLM"; page-fetch failure keeps the link `ready` with the error in the summary. `db.requeueStale()` re-queues stuck notes.
 - Caps live in `config.json`; `maxKeyPoints`/`maxBodyChars` not in Settings. Never edit `config.local.json` values without approval.
@@ -32,18 +32,14 @@
 - Browser tests: tabs don't hot-reload CSS/JS; `boot()` async (~1300ms); wait >=400ms after height changes. PowerShell curl mangles JSON - POST via body file; `Invoke-WebRequest` fails in non-interactive mode — use `node -e "fetch(...)"` for SSE/POST checks.
 
 ## Latest Session Delta
-v0.2.0.5 (uncommitted): SOURCE URL is only claimed for bare-link pastes.
-- `src/capture.js` text branch: `source_url: null`, `source_host: ''`, dedupe key = `textHash(text)` (the old `urls[0]` attach and the dead `urlKey` fallback removed). Links stay in the body; no page fetch for prose notes (unchanged).
-- Bare-link branch unchanged: essentially-URL pastes (prose < 40 chars) still get `source_url`, fetch the page, dedupe by `urlKey`.
-- Verified live: prose+URL paste -> note 34 `source_url` null, UI shows "SOURCE [Add]", LLM filed fine; bare link -> note 35 keeps source. Test notes deleted via the inline-confirm Delete (first real exercise of the delete path). README one-box bullet updated; version 0.2.0.5.
+v0.2.0.5 (committed by user): SOURCE URL only for bare-link pastes.
+- `src/capture.js` text branch: `source_url: null` (unless declared), dedupe by `textHash`. Bare-link branch unchanged.
 
-v0.2.0.4 (committed by user): inline delete confirm + gear-icon Settings button.
-- Delete: first click arms it ("Confirm?", danger style); second click deletes; any click outside or a 4s timeout disarms. `disarmDelete()` + `delArmTimer` in `public/app.js`; the click handler disarms on non-armed clicks.
-- Settings: `#btn-settings` in `index.html` is a ghost button with an inline SVG gear (Feather-style, stroke currentColor) + `title`/`aria-label`; `button.icon` CSS keeps it square. Click handler unchanged.
-- Verified in browser: arm/disarm/timeout; gear renders (38x36), modal opens and closes.
-- Capture rule tightened: only a paste that is essentially a bare link gets `source_url`; prose + URL no longer claims the first URL as SOURCE (both go empty, URL stays in the body). `src/capture.js` text branch sets `source_url: null`, dedupes by `textHash`. Verified: prose+URL note has null source + "SOURCE [Add]"; bare link keeps source; delete path exercised on real notes (test notes 34/35 removed).
+v0.2.0.6 (uncommitted): a paste that opens with `Source: <url>` (first line, case-insensitive, `https?://`) claims that URL as its source even with prose around it.
+- `src/capture.js`: `const declared = /^\s*source\s*:\s*(https?:\/\/\S+)/i.exec(text)?.[1] ?? null;` -> `source_url: declared`. Kind stays `note` (no page fetch), dedupe stays `textHash`. Marker mid-text does not match (`^` without `m`).
+- Verified live: `SOURCE: http://www.microsoft.com/api` + prose -> claimed; lowercase `source:` -> claimed; prose-mention only -> null. Test notes 36-38 deleted.
 
 ## Immediate Next Actions
-1. User commits v0.2.0.5 (bare-link-only SOURCE URL).
+1. User commits v0.2.0.6 (`Source:` header claim).
 2. `POST /api/notes/5/reprocess` against a live model server: verify 10-bullet render + card flicker on a real transition.
 3. Awaiting user decision (don't start unprompted): rail-clear widths, `maxKeyPoints` Settings row, dedupe on source edit, skip no-op PATCH, wrap long URLs, motion flicker gate, dead `promptForRetag`.

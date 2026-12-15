@@ -1,6 +1,6 @@
 # Info Hoarder
 
-**Version 0.2.0.5**
+**Version 0.2.0.6**
 
 Paste a URL, paste a thought, hit save. An LLM reads it, titles it, categorizes it, tags it,
 and files it. Later you type a keyword and it comes back.
@@ -42,7 +42,8 @@ type an id when it lists nothing.
 - **One box.** Paste a bare `https://...` and it fetches the page, extracts the readable text, and
   writes a summary with source link. Paste prose and it becomes a tagged note — links inside
   prose stay attached but are never fetched, and the note gets no SOURCE URL (add one by hand in
-  the detail panel if it belongs to a page); the text you pasted is summarized as-is.
+  the detail panel if it belongs to a page) — unless the paste opens with a `Source: <url>` line,
+  which claims that URL; the text you pasted is summarized as-is.
 - **Filing done.** While the LLM works the card shows a `filing…` badge; the moment a note finishes
   filing, that card's outline lights up white and flickers like a failing ceiling light for 3
   seconds, then fades slowly back to the normal outline over the next 5. Re-filing lights it up

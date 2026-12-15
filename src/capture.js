@@ -48,9 +48,10 @@ export function capture({ input, hint } = {}) {
     }
   } else {
     // Text (with links inside it, or not). One note, links stay attached in the body.
-    // Only a bare-link paste (handled above) counts as "a single URL": once there is
-    // prose around links — an article, a discussion — nothing is claimed as the note's
-    // SOURCE URL; it stays empty (can be added by hand in the detail panel).
+    // A paste that is not just a link normally claims no SOURCE URL — but a paste
+    // that opens with "Source: <url>" on the first line (case-insensitive, before
+    // any other text) declares its source, and that URL is claimed.
+    const declared = /^\s*source\s*:\s*(https?:\/\/\S+)/i.exec(text)?.[1] ?? null;
     const key = textHash(text);
     const existing = findByHash(key);
     if (existing) {
@@ -63,8 +64,8 @@ export function capture({ input, hint } = {}) {
       body: condense(text, cfg.maxBodyChars ?? 4096),
       raw_input: condense(text, cfg.maxBodyChars ?? 4096),
       full_text: text, // the complete paste, uncapped — what chat reads
-      source_url: null,
-      source_host: '',
+      source_url: declared,
+      source_host: declared ? hostOf(declared) : '',
       content_hash: key,
       note: hint || '',
     });
