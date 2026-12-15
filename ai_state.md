@@ -49,7 +49,9 @@ v0.2.0.8 (this session): animated "Analyzing…" in the Discussion tab while a n
 - `public/style.css`: `.d-analyzing` = chat "Thinking…" shimmer (same gradient + `msg-shimmer` keyframes).
 - Queue/badge now counts discussion time as filing (note is pending until the whole pass finishes) — intended.
 
+v0.2.0.9/v0.2.0.10 (this session): `.d-quote` border-left thinned 3px -> 2px -> 1px (user: still "loud" at 2px); corner radius kept.
+
 ## Immediate Next Actions
-1. User commits v0.2.0.8 (Discussion Points tab + Analyzing… animation).
+1. User commits v0.2.0.10 (thinner `.d-quote` border).
 2. The 16 existing notes predate the feature, so Discussion Points reads "Not analyzed yet" until each is re-filed (new filings populate automatically).
 3. Awaiting user decision (don't start unprompted): rail-clear widths, `maxKeyPoints` Settings row, dedupe on source edit, skip no-op PATCH, wrap long URLs, motion flicker gate, dead `promptForRetag`.
