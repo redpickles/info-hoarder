@@ -11,7 +11,7 @@
 - Config: `config.json` (committed defaults) ← `config.local.json` (git-ignored; `saveLocal()` merges patches and force-reloads config).
 
 ## Status & Constraints
-- v0.2.0.7 (Discussion Points tab) implemented this session. v0.2.0.6 (`Source:` header claim) committed by user.
+- v0.2.0.8 (Discussion Points tab + animated "Analyzing…") implemented this session. v0.2.0.6 (`Source:` header claim) committed by user.
 - Config is cached -> restart after any change.
 - Never break: raw text is stored before the LLM runs; LLM failure → `failed` + "Re-file with LLM"; page-fetch failure keeps the link `ready` with the error in the summary. `db.requeueStale()` re-queues stuck notes.
 - Caps live in `config.json`; `maxKeyPoints`/`maxBodyChars` not in Settings. Never edit `config.local.json` values without approval.
@@ -23,7 +23,7 @@
 - `chat(conn, messages, opts)` takes the connection object; no jsonMode/response_format (prompts demand JSON-only, `extractJson` lenient); `ping()` removed. `capture({input, hint})` resolves the active connection at run time; on success stores `conn.name || conn.baseUrl` in the note's `provider` column.
 - Dedupe: url notes hash `urlKey` (strips `www.`/utm_/fbclid), prose hashes `textHash`; re-paste bumps `saved_count`.
 - Key points: one LLM pass from source text (never the summary); budget mirrors `maxTags`.
-- Discussion Points: a second focused pass (`promptForDiscussion`) over `full_text` stores `{present, themes[{theme,quotes[]}], consensus}` in the `discussion_points` JSON column; failure never breaks the filing. Detail tabs: Summary / Key points / Discussion points.
+- Discussion Points: a second focused pass (`promptForDiscussion`) over `full_text` stores `{present, themes[{theme,quotes[]}], consensus}` in the `discussion_points` JSON column; failure never breaks the filing. The note stays `processing` until the pass finishes (single final patch sets `ready` + disc), so the tab shows an animated "Analyzing…" (`.d-analyzing`, reuses `msg-shimmer`) while filing. Detail tabs: Summary / Key points / Discussion points.
 - PATCH whitelist = note fields + `source_host`/`source_title`/`site_name`; no `status`/`error`, so `failed` clears only on the next successful re-file.
 - Source link: state reads `data-src-has="1"`, not the label.
 - Detail panel `min(920px, 96vw)`; summary textarea stays in DOM while hidden; `fitSummary()` runs AFTER `#detail` un-hides.
@@ -43,7 +43,13 @@ v0.2.0.7 (this session): Discussion Points tab in the detail panel, right after 
 - `public/app.js` + `style.css`: third tab "Discussion points" renders themes + blockquote quotes + consensus, else "No discussions were detected." (null -> "Not analyzed yet.").
 - Verified: `node --check` clean; DB round-trip + render-branch tests pass. Live pass verified end-to-end (test note #41 -> present:true, 4 themes with verbatim quotes, consensus; deleted). Server restarted via launcher to run the migration; connection RYZEN1700 reachable.
 
+v0.2.0.8 (this session): animated "Analyzing…" in the Discussion tab while a note files.
+- `src/capture.js`: filing fields saved without `status:'ready'`; note stays `processing` through the discussion pass, final patch sets `ready` (+ disc when found). Failure -> `ready`, disc NULL.
+- `public/app.js`: `n.status === 'processing'` -> `<span class="d-analyzing">Analyzing…</span>` instead of "Not analyzed yet.".
+- `public/style.css`: `.d-analyzing` = chat "Thinking…" shimmer (same gradient + `msg-shimmer` keyframes).
+- Queue/badge now counts discussion time as filing (note is pending until the whole pass finishes) — intended.
+
 ## Immediate Next Actions
-1. User commits v0.2.0.7 (Discussion Points tab).
+1. User commits v0.2.0.8 (Discussion Points tab + Analyzing… animation).
 2. The 16 existing notes predate the feature, so Discussion Points reads "Not analyzed yet" until each is re-filed (new filings populate automatically).
 3. Awaiting user decision (don't start unprompted): rail-clear widths, `maxKeyPoints` Settings row, dedupe on source edit, skip no-op PATCH, wrap long URLs, motion flicker gate, dead `promptForRetag`.

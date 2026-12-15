@@ -1,6 +1,6 @@
 {
   "name": "info-hoarder",
-  "version": "0.2.0.7",
+  "version": "0.2.0.8",
   "private": true,
   "type": "module",
   "description": "Paste a URL or a thought. An LLM titles, tags, categorizes and stores it for keyword retrieval later.",

@@ -174,6 +174,16 @@ main { display: grid; grid-template-columns: 210px 1fr; gap: 18px; padding: 0 18
 .d-points { margin: 0; padding-left: 20px; }
 .d-points li { margin: 4px 0; }
 /* Discussion Points tab: themes with verbatim quotes, then the consensus block. */
+/* "Analyzing…" shimmer in the Discussion tab — same sweep as the chat "Thinking…" bubble. */
+.d-analyzing {
+  color: var(--dim);
+  background: linear-gradient(100deg, var(--dim) 40%, #e2e7ef 50%, var(--dim) 60%);
+  background-size: 200% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+  animation: msg-shimmer 1.6s linear infinite;
+}
 .d-discuss { display: flex; flex-direction: column; gap: 14px; }
 .d-theme { display: flex; flex-direction: column; gap: 6px; }
 .d-theme-title { font-weight: 600; font-size: 13.5px; color: var(--text); }

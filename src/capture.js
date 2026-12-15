@@ -226,7 +226,6 @@ async function run(id) {
   ], cfg.maxTags ?? 16);
 
   updateNote(id, {
-    status: 'ready',
     title,
     summary,
     category,
@@ -239,15 +238,17 @@ async function run(id) {
   setTags(id, tags);
 
   // Discussion analysis: a focused second pass over the full text, looking for
-  // multi-user conversations, debates or comment threads. It runs after the filing
-  // is already saved, and a failure here never breaks the note — it stays ready and
-  // the Discussion Points tab simply has nothing to show.
+  // multi-user conversations, debates or comment threads. The note stays
+  // 'processing' until this pass finishes, so the UI can show an animated
+  // "Analyzing…" in the Discussion tab; a failure here never breaks the note —
+  // it goes ready and the tab simply has nothing to show.
+  let disc = null;
   try {
-    const disc = await analyzeDiscussion(note.full_text || note.body);
-    if (disc) updateNote(id, { discussion_points: disc });
+    disc = await analyzeDiscussion(note.full_text || note.body);
   } catch (e) {
     console.error(`[capture #${id}] discussion analysis failed:`, e.message);
   }
+  updateNote(id, disc ? { status: 'ready', discussion_points: disc } : { status: 'ready' });
 }
 
 // Focused discussion-extraction pass. Returns {present, themes, consensus} or null

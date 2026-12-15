@@ -241,11 +241,15 @@ function detailHtml(n) {
   // "No discussions were detected." when the source had no multi-user thread.
   const disc = n.discussion_points;
   const hasDiscussion = disc && disc.present && ((disc.themes || []).length > 0 || String(disc.consensus || '').trim());
-  const discussion = !disc
-    ? '<span class="hint">Not analyzed yet.</span>'
-    : !hasDiscussion
-      ? '<span class="hint">No discussions were detected.</span>'
-      : `<div class="d-discuss">${
+  // While the note is being filed/analyzed, show an animated "Analyzing…"
+  // instead of the static "Not analyzed yet." so the user sees activity.
+  const discussion = n.status === 'processing'
+    ? '<span class="d-analyzing">Analyzing…</span>'
+    : !disc
+      ? '<span class="hint">Not analyzed yet.</span>'
+      : !hasDiscussion
+        ? '<span class="hint">No discussions were detected.</span>'
+        : `<div class="d-discuss">${
           (disc.themes || []).map((t) => `<div class="d-theme">${
             t.theme ? `<div class="d-theme-title">${esc(t.theme)}</div>` : ''
           }${(t.quotes || []).map((q) => `<blockquote class="d-quote">${esc(q)}</blockquote>`).join('')}</div>`).join('')

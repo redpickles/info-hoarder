@@ -1,6 +1,6 @@
 # Info Hoarder
 
-**Version 0.2.0.7**
+**Version 0.2.0.8**
 
 Paste a URL, paste a thought, hit save. An LLM reads it, titles it, categorizes it, tags it,
 and files it. Later you type a keyword and it comes back.
@@ -71,7 +71,8 @@ type an id when it lists nothing.
   arguments the participants raised, each backed by exact direct quotes copied verbatim from them, and
   closes with a brief **Overall Consensus / General Impression** — the takeaway or sentiment most
   participants share. When the text has no multi-user discussion, the tab shows exactly "No discussions
-  were detected." Notes filed before this feature show "Not analyzed yet" until you re-file them.
+  were detected." While a note is being filed or re-filed, the tab shows an animated "Analyzing…"
+  instead of the static "Not analyzed yet" that pre-feature notes keep until re-filed.
 - **Raw input.** The paste — URL or text — is kept in a `raw_input` field, shown in the detail view
   whenever it differs from the filed text (e.g. a link whose page text was fetched). Text longer
   than 8192 characters is stored near-verbatim condensed (cut at a sentence boundary, marked
