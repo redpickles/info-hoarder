@@ -58,6 +58,8 @@ button.primary { background: #2b6b46; border-color: #358156; color: #eafff2; fon
 button.primary:hover { background: #337a51; }
 button.ghost { background: var(--bg-3); color: var(--muted); }
 button.ghost:hover { color: var(--text); border-color: #3a414c; }
+/* Icon-only button (Settings gear): square-ish, icon takes the label's place. */
+button.icon { display: inline-flex; align-items: center; padding: 9px 10px; }
 button.danger { background: #4a2323; border-color: #6b3232; color: #ffd9d9; }
 button:disabled { opacity: .5; cursor: default; }
 

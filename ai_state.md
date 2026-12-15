@@ -39,9 +39,10 @@ v0.2.0.3 (committed by user): chat replies stream in live instead of appearing a
 - UI: shimmer "Thinking…" until first token, caret while streaming, Send slot becomes Stop, `stopped` footer, auto-scroll pinned to bottom unless user scrolled up; closing the panel mid-reply aborts.
 - Also in that commit: `.chat-list` bottom padding 26px; detail Chat button green (primary); verified live (deltas streamed, stop halts at the model, partial persisted). Test chat turns left in note 29's thread.
 
-v0.2.0.4 (uncommitted): Delete confirm moved from the native popup to the button itself.
-- First click arms it ("Confirm?", danger style); second click deletes; any click outside or a 4s timeout disarms. `disarmDelete()` + `delArmTimer` in `public/app.js`; the click handler disarms on non-armed clicks.
-- Verified in browser: arm, outside-click disarm, timeout disarm. Delete path itself unchanged (not exercised on real notes).
+v0.2.0.4 (uncommitted): Delete confirm moved from the native popup to the button itself; Settings button is now an icon-only gear.
+- Delete: first click arms it ("Confirm?", danger style); second click deletes; any click outside or a 4s timeout disarms. `disarmDelete()` + `delArmTimer` in `public/app.js`; the click handler disarms on non-armed clicks.
+- Settings: `#btn-settings` in `index.html` is a ghost button with an inline SVG gear (Feather-style, stroke currentColor) + `title`/`aria-label`; `button.icon` CSS keeps it square. Click handler unchanged.
+- Verified in browser: arm/disarm/timeout; gear renders (38x36), modal opens and closes. Delete path itself unchanged (not exercised on real notes).
 
 ## Immediate Next Actions
 1. User commits v0.2.0.4 (inline delete confirm).
