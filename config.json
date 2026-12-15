@@ -7,5 +7,6 @@
   "maxTags": 10,
   "maxKeyPoints": 10,
   "maxBodyChars": 8192,
+  "maxChatChars": 16000,
   "reasoningBudget": 0
 }

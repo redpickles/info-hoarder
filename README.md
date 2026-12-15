@@ -1,6 +1,6 @@
 # Info Hoarder
 
-**Version 0.1.1.2**
+**Version 0.2.0.0**
 
 Paste a URL, paste a thought, hit save. An LLM reads it, titles it, categorizes it, tags it,
 and files it. Later you type a keyword and it comes back.
@@ -68,7 +68,13 @@ type an id when it lists nothing.
   whenever it differs from the filed text (e.g. a link whose page text was fetched). Text longer
   than 8192 characters is stored near-verbatim condensed (cut at a sentence boundary, marked
   ` […]`), and that applies to `raw_input` too: a long paste is overwritten by its condensed
-  version, so raw input and filed text never diverge for pastes.
+  version, so raw input and filed text never diverge for pastes. The complete, uncapped paste is
+  additionally kept in `full_text` — that is what chat reads, so nothing is lost for long posts.
+- **Chat.** The detail panel's `Chat` button (between Save edits and Delete) slides a chat panel
+  out to the left of the note: ask the LLM anything about the note's text. The full text is handed
+  to the model when it fits `maxChatChars` (16 000); longer notes are answered from the excerpts
+  most relevant to your question. Threads are stored per note in the vault and reappear when you
+  reopen the chat.
 - **Detail panel** slides in on the right, up to 920 px wide (capped at 96% of the window, so it
   narrows on smaller screens). Summary and Key points sit side by side as tabs: click one to read
   it, the other hides, and the tab you were last reading is kept for the next note you open. The
@@ -110,6 +116,7 @@ connection is active in Settings, so fixing the connection is enough to unstick 
 | `src/db.js` | schema, FTS5 index + triggers, tags |
 | `src/search.js` | query language, bm25 ranking, related notes |
 | `src/capture.js` | queue, page fetch, LLM filing, dedupe |
+| `src/chat.js` | chat with the LLM about a note: context budget + relevant excerpts |
 | `src/fetchpage.js` | readable-text extraction |
 | `src/llm.js` | OpenAI-compatible client + friendly errors |
 | `src/plugins.js` | plugin lookup: `plugins/` vs `plugins-dev/`, highest version wins |
@@ -136,8 +143,9 @@ their currently loaded model.
 
 Caps live in `config.json`: `maxTags` (10 tags per note), `maxKeyPoints` (10 bullets),
 `maxBodyChars` (8192 — longer pastes are stored condensed), `maxContentChars` (14 000 — page text
-handed to the model), `reasoningBudget` (0 — thinking tokens the model may spend before its
-answer). `config.local.json` overrides any of them. Restart the server after changing a cap: the
+handed to the model), `maxChatChars` (16 000 — note text handed to the chat model; longer notes are
+answered from relevant excerpts), `reasoningBudget` (0 — thinking tokens the model may spend before
+its answer). `config.local.json` overrides any of them. Restart the server after changing a cap: the
 config is read once at startup.
 
 **Reasoning budget** is the one cap with its own Settings row: a slider, 0–4096 tokens in steps

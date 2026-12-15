@@ -1,6 +1,6 @@
 # Chat-with-LLM feature plan
 
-Status: **planned, not implemented** (decisions locked 2026-12-15). Major new feature → bump `Y` (`0.1.1.1` → `0.2.0.0`) when built.
+Status: **implemented** in v0.2.0.0 (decisions locked 2026-12-15, built same day). See "As built" below for the two deviations from the original plan.
 
 ## Goal
 Chat with the LLM about a stored note's full text: paste a long Reddit post, then ask questions about specific details anywhere in it.
@@ -31,3 +31,8 @@ Today `condense()` truncates pastes to ~8192 chars at save time (`src/capture.js
 
 ## Out of scope (later)
 Streaming responses, cross-vault chat, chat over multiple notes at once.
+
+## As built (deviations)
+- **UI:** not a tab — a slide-out panel (`#chat`, `.chatpanel`) to the left of the detail panel, opened by a `Chat` button between "Save edits" and "Delete". Closing the detail (Esc/Close/Delete) closes the chat too; opening a different note closes the old thread.
+- **Retrieval:** keyword-overlap scoring over ~1200-char chunks (`src/chat.js`), not the FTS5 index — avoids rebuilding the `notes_fts` virtual table (FTS5 can't ALTER). Same outcome: relevant excerpts in reading order.
+- **Extras:** `GET /api/notes/:id/chat` returns `{title, messages}` so the panel reopens with history; import carries `full_text` when present; export includes it automatically (spread of the row).

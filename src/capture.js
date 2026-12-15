@@ -63,6 +63,7 @@ export function capture({ input, hint } = {}) {
       kind: 'note',
       body: condense(text, cfg.maxBodyChars ?? 4096),
       raw_input: condense(text, cfg.maxBodyChars ?? 4096),
+      full_text: text, // the complete paste, uncapped — what chat reads
       source_url: url,
       source_host: url ? hostOf(url) : '',
       content_hash: key,
@@ -136,6 +137,7 @@ async function run(id) {
         source_title: page.title || '',
         site_name: page.siteName || '',
         body: page.text && page.text.length > wordCount(note.body) * 4 ? condense(page.text, cfg.maxBodyChars ?? 4096) : note.body,
+        full_text: page.text || note.body, // whole fetched page (already capped at maxContentChars) for chat
         note: page.note || '',
         content_hash: canonicalHashFor(note, page),
       });

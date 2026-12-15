@@ -87,6 +87,24 @@ export function init(dbPath) {
   // For old plain notes the filed text is exactly the paste, so it doubles as the raw input.
   db.exec(`UPDATE notes SET raw_input = body WHERE raw_input IS NULL AND kind = 'note'`);
 
+  // full_text: the complete paste / fetched page, for chatting with the LLM about a note.
+  try { db.exec('ALTER TABLE notes ADD COLUMN full_text TEXT'); } catch { /* column already present */ }
+  // Backfill old notes with the best text they have: url notes keep their filed page text,
+  // plain notes their raw paste.
+  db.exec(`UPDATE notes SET full_text = CASE WHEN kind = 'url' THEN body ELSE raw_input END WHERE full_text IS NULL`);
+
+  // One chat thread per note (Chat button in the detail panel).
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS chat_messages (
+      id         INTEGER PRIMARY KEY,
+      note_id    INTEGER NOT NULL REFERENCES notes(id) ON DELETE CASCADE,
+      role       TEXT NOT NULL,             -- user | assistant
+      content    TEXT NOT NULL,
+      created_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_chat_note ON chat_messages(note_id, id);
+  `);
+
   return db;
 }
 
@@ -134,15 +152,27 @@ export function setTags(noteId, list) {
   return tags;
 }
 
-export function createNote({ kind, body, raw_input = null, source_url = null, source_host = '', source_title = '', site_name = '', content_hash = null, provider = '', model = '', status = 'processing', note = '' }) {
+export function createNote({ kind, body, raw_input = null, full_text = null, source_url = null, source_host = '', source_title = '', site_name = '', content_hash = null, provider = '', model = '', status = 'processing', note = '' }) {
   const now = nowIso();
   const info = getDb().prepare(`
-    INSERT INTO notes (kind, status, body, raw_input, source_url, source_host, source_title, site_name,
+    INSERT INTO notes (kind, status, body, raw_input, full_text, source_url, source_host, source_title, site_name,
                        content_hash, provider, model, note, word_count, created_at, updated_at, last_seen_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-  `).run(kind, status, body, raw_input ?? body, source_url, source_host, source_title, site_name, content_hash,
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `).run(kind, status, body, raw_input ?? body, full_text, source_url, source_host, source_title, site_name, content_hash,
     provider, model, note, body.trim().split(/\S+/).length, now, now, now);
   return Number(info.lastInsertRowid);
+}
+
+export function addChatMessage(noteId, role, content) {
+  const at = nowIso();
+  const info = getDb().prepare('INSERT INTO chat_messages (note_id, role, content, created_at) VALUES (?, ?, ?, ?)')
+    .run(Number(noteId), role, content, at);
+  return { id: Number(info.lastInsertRowid), note_id: Number(noteId), role, content, created_at: at };
+}
+
+export function chatHistory(noteId, limit = 200) {
+  return getDb().prepare('SELECT id, role, content, created_at FROM chat_messages WHERE note_id = ? ORDER BY id DESC LIMIT ?')
+    .all(Number(noteId), limit).reverse();
 }
 
 export function bumpSeen(id) {
@@ -150,7 +180,7 @@ export function bumpSeen(id) {
 }
 
 export function updateNote(id, patch) {
-  const allowed = ['kind', 'status', 'title', 'summary', 'body', 'category', 'key_points', 'source_url',
+  const allowed = ['kind', 'status', 'title', 'summary', 'body', 'full_text', 'category', 'key_points', 'source_url',
     'source_host', 'source_title', 'site_name', 'content_hash', 'provider', 'model', 'error', 'note',
     'word_count', 'pinned', 'last_seen_at'];
   const sets = [], vals = [];

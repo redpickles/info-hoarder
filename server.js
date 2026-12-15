@@ -6,6 +6,7 @@ import { loadConfig, saveLocal, publicSettings, activeConnection } from './src/c
 import * as db from './src/db.js';
 import * as search from './src/search.js';
 import * as capture from './src/capture.js';
+import { chatAboutNote } from './src/chat.js';
 import { listModels } from './src/llm.js';
 import { resolvePluginDir } from './src/plugins.js';
 import { nowIso, dedupeTags, wordCount, textHash, hostOf } from './src/util.js';
@@ -176,6 +177,19 @@ async function handle(req, res, url) {
         return n ? ok(res, n) : bad(res, 'No such note.', 404);
       }
       if (sub === '/related' && method === 'GET') return ok(res, search.relatedNotes(id));
+      // Chat with the LLM about this note: GET loads the thread, POST asks a question.
+      if (sub === '/chat' && method === 'GET') {
+        const n = db.getNote(id);
+        if (!n) return bad(res, 'No such note.', 404);
+        return ok(res, { title: n.title || n.source_title || 'Untitled', messages: db.chatHistory(id) });
+      }
+      if (sub === '/chat' && method === 'POST') {
+        const body = await readBody(req);
+        const message = String(body.message ?? '').trim();
+        if (!message) return bad(res, 'Type a message first.');
+        if (!db.getNote(id)) return bad(res, 'No such note.', 404);
+        return ok(res, await chatAboutNote(id, message));
+      }
       if (sub === '/reprocess' && method === 'POST') {
         capture.reprocess(id);
         return ok(res, db.getNote(id));
@@ -320,6 +334,7 @@ async function handle(req, res, url) {
         kind: n.kind === 'url' ? 'url' : 'note',
         body,
         raw_input: n.raw_input || body,
+        full_text: typeof n.full_text === 'string' && n.full_text ? n.full_text : null,
         source_url: n.source_url || null,
         source_host: n.source_host || '',
         source_title: n.source_title || '',

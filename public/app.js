@@ -14,6 +14,7 @@ const state = {
   llm: null, pluginReady: false, settings: {},
   tagCloud: [], catsList: [], stats: {},
   openId: null, lastPending: '', tab: 'summary',
+  chatNoteId: null, chatBusy: false,
   filedAt: {}, wasPending: null,
 };
 
@@ -220,6 +221,7 @@ async function openDetail(id) {
   try {
     const n = await api(`/api/notes/${id}`);
     state.openId = n.id;
+    if (state.chatNoteId && state.chatNoteId !== n.id) closeChat(); // thread belongs to the old note
     $('#detail').innerHTML = detailHtml(n);
     $('#detail').classList.remove('hidden');
     applyTab();
@@ -307,6 +309,7 @@ function detailHtml(n) {
       <button class="ghost" data-reprocess="${n.id}">Re-file with LLM</button>
       <button class="ghost" data-copy="${esc(n.source_url || '')}">Copy link</button>
       <button class="ghost" data-save="${n.id}">Save edits</button>
+      <button class="ghost" data-chat="${n.id}">Chat</button>
       <span class="grow"></span>
       <button class="danger" data-del="${n.id}">Delete</button>
     </div>
@@ -317,6 +320,7 @@ function closeDetail() {
   $('#detail').classList.add('hidden');
   $('#detail').innerHTML = '';
   state.openId = null;
+  closeChat();
 }
 
 // Summary and Key points are two tabs side by side: only the active one is
@@ -331,6 +335,87 @@ function applyTab() {
 function fitSummary(ta) {
   if (!ta || ta.closest('.tab-body:not(.on)')) return; // hidden tab: nothing to measure
   ta.style.height = (ta.scrollHeight + 2) + 'px'; // + 1px top/bottom border
+}
+
+// ---------------------------------------------------------------- chat
+
+// The Chat button slides a panel out to the left of the detail panel. The thread
+// is stored per note on the server (chat_messages); the panel loads it when it
+// opens and posts each question to /api/notes/<id>/chat.
+function toggleChat(id) {
+  if (state.chatNoteId === id) closeChat();
+  else openChat(id);
+}
+
+async function openChat(id) {
+  state.chatNoteId = id;
+  const box = $('#chat');
+  box.innerHTML = `<div class="chat-head">
+      <h3>Chat</h3>
+      <button class="ghost" data-chat-close title="Close chat">✕</button>
+    </div>
+    <div class="chat-list"></div>
+    <div class="chat-form">
+      <textarea id="chat-input" class="line" rows="1" placeholder="Ask about this note… (Enter sends, Shift+Enter for a new line)"></textarea>
+      <button class="primary" data-chat-send>Send</button>
+    </div>`;
+  box.classList.add('open');
+  try {
+    const out = await api(`/api/notes/${id}/chat`);
+    const list = $('.chat-list');
+    if (!out.messages.length) list.innerHTML = '<div class="msg bot intro">Ask anything about this note.</div>';
+    for (const m of out.messages) addMsg(m.role === 'assistant' ? 'bot' : 'user', m.content);
+    scrollChat();
+    $('#chat-input').focus();
+  } catch (e) { toast(esc(e.message), true); }
+}
+
+function closeChat() {
+  $('#chat').classList.remove('open');
+  state.chatNoteId = null;
+}
+
+function addMsg(cls, text) {
+  const list = $('.chat-list');
+  if (!list) return null;
+  const el = document.createElement('div');
+  el.className = `msg ${cls}`;
+  el.textContent = text;
+  list.appendChild(el);
+  return el;
+}
+
+function scrollChat() {
+  const list = $('.chat-list');
+  if (list) list.scrollTop = list.scrollHeight;
+}
+
+async function sendChat() {
+  const id = state.chatNoteId;
+  if (!id || state.chatBusy) return;
+  const input = $('#chat-input');
+  const message = input.value.trim();
+  if (!message) return;
+  input.value = '';
+  state.chatBusy = true;
+  $('.msg.intro')?.remove();
+  const mine = addMsg('user', message);
+  const thinking = addMsg('bot thinking', 'Thinking…');
+  scrollChat();
+  try {
+    const out = await api(`/api/notes/${id}/chat`, { method: 'POST', body: JSON.stringify({ message }) });
+    thinking.textContent = out.reply;
+    if (out.mode === 'chunks') thinking.title = `Answered from ${out.chunks} relevant excerpts`;
+    scrollChat();
+  } catch (e) {
+    thinking.remove();
+    mine?.remove();
+    input.value = message; // put the question back so it can be retried
+    toast(esc(e.message), true);
+  } finally {
+    state.chatBusy = false;
+    $('#chat-input')?.focus();
+  }
 }
 
 // ---------------------------------------------------------------- queue
@@ -542,7 +627,7 @@ function debounce(fn, ms) {
 }
 
 document.addEventListener('click', async (e) => {
-  const t = e.target.closest('[data-id],[data-tag],[data-cat],[data-open],[data-close],[data-x],[data-clear],[data-del],[data-pin],[data-reprocess],[data-copy],[data-copy-bm],[data-save],[data-src],[data-src-update],[data-src-cancel],[data-addtags],[data-rmtag],[data-save-settings],[data-probe-reason],[data-tab],[data-stop]');
+  const t = e.target.closest('[data-id],[data-tag],[data-cat],[data-open],[data-close],[data-x],[data-clear],[data-del],[data-pin],[data-reprocess],[data-copy],[data-copy-bm],[data-save],[data-chat],[data-chat-close],[data-chat-send],[data-src],[data-src-update],[data-src-cancel],[data-addtags],[data-rmtag],[data-save-settings],[data-probe-reason],[data-tab],[data-stop]');
   if (!t) return;
 
   if ('stop' in t.dataset) return; // source links inside a card: let the browser open them
@@ -642,6 +727,9 @@ document.addEventListener('click', async (e) => {
     return;
   }
   if ('saveSettings' in t.dataset) return saveSettings();
+  if (t.dataset.chat) return toggleChat(Number(t.dataset.chat));
+  if ('chatClose' in t.dataset) return closeChat();
+  if ('chatSend' in t.dataset) return sendChat();
 });
 
 $('#btn-save').addEventListener('click', save);
@@ -656,6 +744,9 @@ $('#input').addEventListener('keydown', (e) => {
 });
 $('#search').addEventListener('input', debounce((e) => { state.q = e.target.value.trim(); loadList(); }, 220));
 $('#search').addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.target.value = ''; state.q = ''; loadList(); } });
+$('#chat').addEventListener('keydown', (e) => {
+  if (e.key === 'Enter' && !e.shiftKey && e.target.id === 'chat-input') { e.preventDefault(); sendChat(); }
+});
 
 document.addEventListener('change', async (e) => {
   if (e.target.id === 'import-file' && e.target.files[0]) {

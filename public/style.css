@@ -195,6 +195,27 @@ input.line { width: 100%; background: var(--bg); }
 textarea.line { width: 100%; background: var(--bg); min-height: 90px; transition: height 150ms ease; }
 textarea.line[data-field=summary] { min-height: 150px; }
 
+/* ---------- chat panel (slides out to the left of the detail panel) ---------- */
+.chatpanel {
+  position: fixed; top: 0; bottom: 0; right: min(920px, 96vw);
+  width: min(420px, calc(100vw - min(920px, 96vw) - 24px)); z-index: 39;
+  background: var(--bg-2); border-left: 1px solid var(--line);
+  box-shadow: -20px 0 60px rgba(0,0,0,.5);
+  display: flex; flex-direction: column;
+  transform: translateX(-105%); transition: transform .22s ease;
+}
+.chatpanel.open { transform: none; }
+.chat-head { display: flex; align-items: center; gap: 8px; padding: 10px 14px; border-bottom: 1px solid var(--line); }
+.chat-head h3 { flex: 1; margin: 0; font-size: 12px; color: var(--dim); text-transform: uppercase; letter-spacing: .08em; }
+.chat-head button { font-size: 12px; padding: 3px 9px; }
+.chat-list { flex: 1; overflow: auto; padding: 12px 14px; display: flex; flex-direction: column; gap: 8px; }
+.msg { max-width: 90%; padding: 8px 11px; border-radius: 10px; font-size: 13px; line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; border: 1px solid var(--line); }
+.msg.user { align-self: flex-end; background: var(--bg-3); }
+.msg.bot { align-self: flex-start; background: var(--bg); color: var(--muted); }
+.msg.thinking { color: var(--dim); }
+.chat-form { display: flex; gap: 8px; align-items: flex-end; padding: 10px 14px; border-top: 1px solid var(--line); }
+.chat-form textarea { flex: 1; min-height: 38px; max-height: 120px; resize: none; }
+
 /* ---------- modal ---------- */
 .modal {
   position: fixed; inset: 0; z-index: 60; background: rgba(6, 7, 9, .72);
