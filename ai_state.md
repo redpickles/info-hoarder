@@ -11,7 +11,7 @@
 - Config: `config.json` (committed defaults) ← `config.local.json` (git-ignored; `saveLocal()` merges patches and force-reloads config).
 
 ## Status & Constraints
-- v0.2.0.8 (Discussion Points tab + animated "Analyzing…") implemented this session. v0.2.0.6 (`Source:` header claim) committed by user.
+- v0.2.0.10/v0.2.0.11 uncommitted (thinner quote border; bare-URL source detection). v0.2.0.8 committed by user.
 - Config is cached -> restart after any change.
 - Never break: raw text is stored before the LLM runs; LLM failure → `failed` + "Re-file with LLM"; page-fetch failure keeps the link `ready` with the error in the summary. `db.requeueStale()` re-queues stuck notes.
 - Caps live in `config.json`; `maxKeyPoints`/`maxBodyChars` not in Settings. Never edit `config.local.json` values without approval.
@@ -33,7 +33,7 @@
 - Browser tests: tabs don't hot-reload CSS/JS; `boot()` async (~1300ms); wait >=400ms after height changes. PowerShell curl mangles JSON - POST via body file; `Invoke-WebRequest` fails in non-interactive mode — use `node -e "fetch(...)"` for SSE/POST checks.
 
 ## Latest Session Delta
-v0.2.0.6 (committed by user): `Source:` header claim — a leading `Source: <url>` line claims the URL as source even with prose around it. Kind stays `note`, dedupe stays `textHash`.
+v0.2.0.6 (superseded in v0.2.0.11): `Source:` header claim. Current rule: a paste's first non-empty line being a single bare URL claims it as source (`bareUrlLine` in `src/util.js`); no `Source:` prefix; a URL after text claims nothing. Kind stays `note`, dedupe stays `textHash`.
 
 v0.2.0.7 (this session): Discussion Points tab in the detail panel, right after Key points.
 - `src/prompts.js`: `promptForDiscussion(text)` -> strict `{present, themes[{theme,quotes[]}], consensus}`; single-author text -> `present:false`.
@@ -51,7 +51,9 @@ v0.2.0.8 (this session): animated "Analyzing…" in the Discussion tab while a n
 
 v0.2.0.9/v0.2.0.10 (this session): `.d-quote` border-left thinned 3px -> 2px -> 1px (user: still "loud" at 2px); corner radius kept.
 
+v0.2.0.11 (this session): source detection revised — `Source:` prefix removed; a paste whose first non-empty line is a single bare URL claims it (`src/util.js` `bareUrlLine`, `src/capture.js` lead-line check). Verified via node one-liner: URL-first claims (www normalized to https), URL-after-text/`Source:`-prefix/mixed-line -> null.
+
 ## Immediate Next Actions
-1. User commits v0.2.0.10 (thinner `.d-quote` border).
+1. User commits v0.2.0.11 (bare-URL source detection).
 2. The 16 existing notes predate the feature, so Discussion Points reads "Not analyzed yet" until each is re-filed (new filings populate automatically).
 3. Awaiting user decision (don't start unprompted): rail-clear widths, `maxKeyPoints` Settings row, dedupe on source edit, skip no-op PATCH, wrap long URLs, motion flicker gate, dead `promptForRetag`.

@@ -2,7 +2,7 @@ import { createNote, updateNote, setTags, findByHash, bumpSeen, getNote, tagsFor
 import { chat } from './llm.js';
 import { fetchPage } from './fetchpage.js';
 import { promptForNote, promptForUrl, promptForRetag, promptForTags, promptForDiscussion } from './prompts.js';
-import { detectUrls, urlKey, hostOf, titleFromUrl, dedupeTags, truncate, normalizeTag, wordCount, extractJson, textHash, condense } from './util.js';
+import { detectUrls, bareUrlLine, urlKey, hostOf, titleFromUrl, dedupeTags, truncate, normalizeTag, wordCount, extractJson, textHash, condense } from './util.js';
 import { loadConfig, activeConnection } from './config.js';
 
 const queue = [];
@@ -48,10 +48,11 @@ export function capture({ input, hint } = {}) {
     }
   } else {
     // Text (with links inside it, or not). One note, links stay attached in the body.
-    // A paste that is not just a link normally claims no SOURCE URL — but a paste
-    // that opens with "Source: <url>" on the first line (case-insensitive, before
-    // any other text) declares its source, and that URL is claimed.
-    const declared = /^\s*source\s*:\s*(https?:\/\/\S+)/i.exec(text)?.[1] ?? null;
+    // A paste that is not just a link normally claims no SOURCE URL — unless its
+    // first non-empty line is a single bare URL, which declares the source.
+    // A URL anywhere after text claims nothing.
+    const lead = text.split('\n').map((l) => l.trim()).find(Boolean) ?? '';
+    const declared = bareUrlLine(lead);
     const key = textHash(text);
     const existing = findByHash(key);
     if (existing) {

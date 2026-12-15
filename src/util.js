@@ -73,6 +73,14 @@ export function detectUrls(text) {
   });
 }
 
+const LINE_URL_RE = /^\s*(https?:\/\/[^\s<>"'()\[\]]+|www\.[^\s<>"'()\[\]]+)\s*$/i;
+
+/** If the whole line is a single bare URL, return its normalized form; else null. */
+export function bareUrlLine(line) {
+  const m = LINE_URL_RE.exec(String(line ?? ''));
+  return m ? (detectUrls(m[1])[0] ?? null) : null;
+}
+
 /** Canonical form used for dedupe so the same page pasted with tracking junk is one note. */
 export function urlKey(rawUrl) {
   try {
