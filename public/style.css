@@ -8,6 +8,7 @@
   --dim: #6b7686;
   --accent: #7ee0a1;
   --accent-2: #f2b950;
+  --accent-3: #83c0df;
   --danger: #ff6b6b;
   --radius: 10px;
   --mono: ui-monospace, "Cascadia Mono", "JetBrains Mono", Consolas, monospace;
@@ -191,6 +192,8 @@ main { display: grid; grid-template-columns: 210px 1fr; gap: 18px; padding: 0 18
   margin: 0; padding: 7px 12px; background: var(--bg-3); border-left: 1px solid var(--accent);
   border-radius: 6px; font-size: 13px; color: var(--muted); white-space: pre-wrap; overflow-wrap: anywhere;
 }
+/* Alternate quote borders (green / blue) across the whole list, not per theme. */
+.d-quote.alt { border-left-color: var(--accent-3); }
 .d-consensus { border-top: 1px solid var(--line); padding-top: 12px; margin-top: 2px; }
 .d-consensus-body { font-size: 13.5px; color: var(--muted); white-space: pre-wrap; overflow-wrap: anywhere; }
 .d-body {

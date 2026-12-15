@@ -249,11 +249,14 @@ function detailHtml(n) {
       ? '<span class="hint">Not analyzed yet.</span>'
       : !hasDiscussion
         ? '<span class="hint">No discussions were detected.</span>'
-        : `<div class="d-discuss">${
-          (disc.themes || []).map((t) => `<div class="d-theme">${
-            t.theme ? `<div class="d-theme-title">${esc(t.theme)}</div>` : ''
-          }${(t.quotes || []).map((q) => `<blockquote class="d-quote">${esc(q)}</blockquote>`).join('')}</div>`).join('')
-        }${disc.consensus ? `<div class="d-consensus"><div class="d-label">Overall Consensus / General Impression</div><div class="d-consensus-body">${esc(disc.consensus)}</div></div>` : ''}</div>`;
+        : `<div class="d-discuss">${(() => {
+            // Alternate quote border colors (green/blue) across the whole list;
+            // the counter runs through all themes so alternation never resets.
+            let i = 0;
+            return (disc.themes || []).map((t) => `<div class="d-theme">${
+              t.theme ? `<div class="d-theme-title">${esc(t.theme)}</div>` : ''
+            }${(t.quotes || []).map((q) => `<blockquote class="d-quote${(i++ % 2) ? ' alt' : ''}">${esc(q)}</blockquote>`).join('')}</div>`).join('');
+          })()}${disc.consensus ? `<div class="d-consensus"><div class="d-label">Overall Consensus / General Impression</div><div class="d-consensus-body">${esc(disc.consensus)}</div></div>` : ''}</div>`;
   const tags = (n.tags || []).map((t) => `<span class="tag on">#${esc(t)}<button data-rmtag="${esc(t)}" data-note="${n.id}" style="border:none;background:none;color:#8fd6ab;cursor:pointer;padding:0 0 0 5px">×</button></span>`).join(' ');
   const related = (n.related || []).map((r) =>
     `<span class="tag" data-open="${r.id}">${esc(r.title || 'Untitled')}<span class="n">${r.shared} shared</span></span>`).join(' ')

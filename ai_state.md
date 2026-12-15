@@ -11,7 +11,7 @@
 - Config: `config.json` (committed defaults) ← `config.local.json` (git-ignored; `saveLocal()` merges patches and force-reloads config).
 
 ## Status & Constraints
-- v0.2.0.10/v0.2.0.11 uncommitted (thinner quote border; bare-URL source detection). v0.2.0.8 committed by user.
+- v0.2.0.12 uncommitted (alternating quote border colors). v0.2.0.10/v0.2.0.11 committed by user.
 - Config is cached -> restart after any change.
 - Never break: raw text is stored before the LLM runs; LLM failure → `failed` + "Re-file with LLM"; page-fetch failure keeps the link `ready` with the error in the summary. `db.requeueStale()` re-queues stuck notes.
 - Caps live in `config.json`; `maxKeyPoints`/`maxBodyChars` not in Settings. Never edit `config.local.json` values without approval.
@@ -53,7 +53,9 @@ v0.2.0.9/v0.2.0.10 (this session): `.d-quote` border-left thinned 3px -> 2px -> 
 
 v0.2.0.11 (this session): source detection revised — `Source:` prefix removed; a paste whose first non-empty line is a single bare URL claims it (`src/util.js` `bareUrlLine`, `src/capture.js` lead-line check). Verified via node one-liner: URL-first claims (www normalized to https), URL-after-text/`Source:`-prefix/mixed-line -> null.
 
+v0.2.0.12 (this session): Discussion quotes alternate border colors — `--accent-3: #83c0df` + `.d-quote.alt` in style.css; app.js counter runs across all themes so alternation never resets per theme.
+
 ## Immediate Next Actions
-1. User commits v0.2.0.11 (bare-URL source detection).
+1. User commits v0.2.0.12 (alternating quote border colors).
 2. The 16 existing notes predate the feature, so Discussion Points reads "Not analyzed yet" until each is re-filed (new filings populate automatically).
 3. Awaiting user decision (don't start unprompted): rail-clear widths, `maxKeyPoints` Settings row, dedupe on source edit, skip no-op PATCH, wrap long URLs, motion flicker gate, dead `promptForRetag`.
