@@ -47,12 +47,11 @@ export function capture({ input, hint } = {}) {
       created.push(id);
     }
   } else {
-    // Text (with links inside it, or not). One note, links stay attached.
-    // Only a bare-link paste (handled above) fetches a page: an article/post
-    // that merely contains URLs is summarized as pasted, its links are not retrieved.
-    const url = urls[0] || null;
-    // A bare link dedupes by normalized URL; anything with prose dedupes by the paste itself.
-    const key = url && prose.length < 40 ? urlKey(url) : textHash(text);
+    // Text (with links inside it, or not). One note, links stay attached in the body.
+    // Only a bare-link paste (handled above) counts as "a single URL": once there is
+    // prose around links — an article, a discussion — nothing is claimed as the note's
+    // SOURCE URL; it stays empty (can be added by hand in the detail panel).
+    const key = textHash(text);
     const existing = findByHash(key);
     if (existing) {
       bumpSeen(existing.id);
@@ -64,8 +63,8 @@ export function capture({ input, hint } = {}) {
       body: condense(text, cfg.maxBodyChars ?? 4096),
       raw_input: condense(text, cfg.maxBodyChars ?? 4096),
       full_text: text, // the complete paste, uncapped — what chat reads
-      source_url: url,
-      source_host: url ? hostOf(url) : '',
+      source_url: null,
+      source_host: '',
       content_hash: key,
       note: hint || '',
     });
