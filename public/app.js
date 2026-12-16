@@ -11,8 +11,11 @@ const LCM_PREFIX = 'infohoarder';
 // Web search toggle: global boolean, persisted as "1"/"0" (absent = default off).
 const WEBSEARCH_KEY = 'infohoarder.webSearch';
 
-// Font size: browser-only scale applied via zoom, persisted (absent/invalid = 100%).
-// A user preference like the web-search toggle, so it never touches server config.
+// Font size: browser-only text scale (--fs, consumed by calc() in style.css),
+// persisted (absent/invalid = 100%). A user preference like the web-search
+// toggle, so it never touches server config. Only font sizes scale — spacing
+// and controls stay as designed. Plugin inputs inside its shadow root keep
+// their own sizes (plugins/ is read-only).
 const FONT_KEY = 'infohoarder.fontScale';
 const FONT_DEFAULT = 1;
 const FONT_MIN = 0.8, FONT_MAX = 1.5;
@@ -21,7 +24,7 @@ function loadFontScale() {
   return v >= FONT_MIN && v <= FONT_MAX ? v : FONT_DEFAULT;
 }
 function applyFontScale() {
-  document.documentElement.style.zoom = state.fontScale;
+  document.documentElement.style.setProperty('--fs', String(state.fontScale));
 }
 // The proxy's evidence byte for "a web search verifiably ran": rides the reply
 // text stream, is stripped from the render, and lights the chip. Model text can

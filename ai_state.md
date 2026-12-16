@@ -25,7 +25,8 @@
 - PATCH whitelist = note fields + `source_host`/`source_title`/`site_name`; no `status`/`error`, so `failed` clears only on the next successful re-file.
 - Source link: state reads `data-src-has="1"`, not the label.
 - Detail panel `min(920px, 96vw)`; summary textarea stays in DOM while hidden; `fitSummary()` runs AFTER `#detail` un-hides.
-- Version lockstep: README line 3 + `package.json` together. Commit subject `v<version> <summary>`, body = bulleted file-level changes, ASCII `->`.
+- Version lockstep: README line 3 + `package.json` together.
+- Suggested commit messages: ONE plain imperative line, no `v<version>` prefix, no body (user's format, e.g. `add font size slider that scales text only`).
 - API shapes: `GET /api/notes/<id>` returns the note directly; `GET /api/notes` returns `{total, items, parsed}`; PATCH requires `content-type: application/json`.
 - Reasoning budget: 0–4096 step 256, clamped; `chat()` injects `reasoning_budget` + `extra_body`. Probe-reason.js compares puzzle answers at 0 vs slider.
 - Browser tests: tabs don't hot-reload CSS/JS; `boot()` async (~1300ms); wait >=400ms after height changes. PowerShell curl mangles JSON — use `node -e "fetch(...)"` for SSE/POST checks.
@@ -40,7 +41,7 @@ v0.2.1.0 (committed b6c420a): web search in chat.
 - v0.2.1.1 (committed): borderless chip (no 🌐), borderless/smaller/gray globe — emoji graying needs `filter: grayscale(1)`; plain `<button>` keeps the UA border unless `border: none`.
 - v0.2.1.2 (uncommitted): global keydown handler checks `e.composedPath()` for INPUT/TEXTAREA/SELECT, not `document.activeElement` — plugin inputs sit in an open shadow root where activeElement is the host, so "/" used to hijack focus to `#search` (verified in browser).
 - v0.2.1.3 (uncommitted): `apiBase()` in `src/llm.js` strips trailing slashes and appends missing `/v1`; `chatUrl` + `modelsUrl` share it, so base URLs with or without `/v1` both work (verified: stubbed fetch -> `/v1/chat/completions`; live `listModels` -> 13 models both forms). Needs server restart.
-- v0.2.2.0 (uncommitted): Settings font-size slider (80-150%, step 5%) scales the whole UI via `document.documentElement.style.zoom`, applied live and persisted in localStorage `infohoarder.fontScale` (browser-only, never server config; absent/invalid = 100%). ↺ button resets. All style.css sizes are fixed px, so zoom is the single-knob approach (verified in browser: live scale, reset, reload persistence).
+- v0.2.2.0 (uncommitted): Settings font-size slider (80-150%, step 5%) scales TEXT ONLY via `:root --fs` — all style.css font sizes are `calc(px * var(--fs))` (incl. the two `font:` shorthands); spacing/controls stay fixed (zoom was rejected: it scaled the whole UI). Applied live, persisted in localStorage `infohoarder.fontScale` (browser-only; absent/invalid = 100%), ↺ resets. Plugin inputs keep their own sizes (plugins/ read-only). Verified in browser.
 
 ## Immediate Next Actions
 1. Browser check: globe toggle persistence + chip rendering on a searched turn.
