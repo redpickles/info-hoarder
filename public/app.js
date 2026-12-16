@@ -10,6 +10,19 @@ const LCM_PREFIX = 'infohoarder';
 
 // Web search toggle: global boolean, persisted as "1"/"0" (absent = default off).
 const WEBSEARCH_KEY = 'infohoarder.webSearch';
+
+// Font size: browser-only scale applied via zoom, persisted (absent/invalid = 100%).
+// A user preference like the web-search toggle, so it never touches server config.
+const FONT_KEY = 'infohoarder.fontScale';
+const FONT_DEFAULT = 1;
+const FONT_MIN = 0.8, FONT_MAX = 1.5;
+function loadFontScale() {
+  const v = Number(localStorage.getItem(FONT_KEY));
+  return v >= FONT_MIN && v <= FONT_MAX ? v : FONT_DEFAULT;
+}
+function applyFontScale() {
+  document.documentElement.style.zoom = state.fontScale;
+}
 // The proxy's evidence byte for "a web search verifiably ran": rides the reply
 // text stream, is stripped from the render, and lights the chip. Model text can
 // never contain it.
@@ -23,6 +36,7 @@ const state = {
   openId: null, lastPending: '', tab: 'summary',
   chatNoteId: null, chatBusy: false, chatAbort: null,
   webSearch: localStorage.getItem(WEBSEARCH_KEY) === '1',
+  fontScale: loadFontScale(),
   filedAt: {}, wasPending: null,
 };
 
@@ -691,6 +705,16 @@ async function openSettings() {
     paint();
     sld.addEventListener('input', paint);
   }
+  // Font size: the slider and reset button apply live and persist to localStorage.
+  const fsld = $('#modal #s-font');
+  const fread = $('#modal #font-read');
+  if (fsld && fread) {
+    const paint = () => { fread.textContent = `${Math.round(Number(fsld.value) * 100)}%`; };
+    const commit = (v) => { state.fontScale = v; localStorage.setItem(FONT_KEY, String(v)); applyFontScale(); paint(); };
+    paint();
+    fsld.addEventListener('input', () => commit(Number(fsld.value)));
+    $('#modal [data-font-reset]')?.addEventListener('click', () => { fsld.value = String(FONT_DEFAULT); commit(FONT_DEFAULT); });
+  }
 }
 
 /**
@@ -778,6 +802,8 @@ function settingsHtml(settings) {
     <div class="row"><label>Parallel jobs</label><input class="line" id="s-parallel" type="number" min="1" max="4" value="${settings.maxParallel}"></div>
     <div class="row"><label>Reasoning budget</label><input class="slider" type="range" id="s-reason" min="0" max="4096" step="256" value="${settings.reasoningBudget ?? 0}"></div>
     <div class="reason-read" id="reason-read">${settings.reasoningBudget ?? 0} tokens — ${esc(reasonNote(settings.reasoningBudget ?? 0))}</div>
+    <div class="row"><label>Font size</label><input class="slider" type="range" id="s-font" min="${FONT_MIN}" max="${FONT_MAX}" step="0.05" value="${state.fontScale}"></div>
+    <div class="font-read"><span id="font-read">${Math.round(state.fontScale * 100)}%</span><button class="ghost" data-font-reset title="Reset font size to default (100%)">↺</button><span class="hint">Applies instantly and stays in this browser only.</span></div>
     <div class="row"><label>Data folder</label><input class="line" id="s-data" value="${esc(settings.dataDir || 'data')}" placeholder="data"></div>
 
     <div class="d-section">
@@ -1033,6 +1059,7 @@ document.addEventListener('click', (e) => {
 // ---------------------------------------------------------------- boot
 
 async function boot() {
+  applyFontScale();
   state.settings = await api('/api/settings');
   state.llm = state.settings.llm || null;
   renderLlm();

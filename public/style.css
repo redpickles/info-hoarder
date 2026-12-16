@@ -309,6 +309,9 @@ input.slider::-webkit-slider-thumb { appearance: none; -webkit-appearance: none;
 input.slider::-moz-range-track { height: 6px; border-radius: 999px; background: var(--bg-3); }
 input.slider::-moz-range-thumb { width: 16px; height: 16px; border-radius: 999px; background: var(--accent); border: 2px solid #0b0d10; }
 .reason-read { margin: 2px 0 10px 140px; color: var(--dim); font-size: 12px; }
+/* Font size readout + reset button under the Settings slider */
+.font-read { display: flex; align-items: center; gap: 8px; margin: 2px 0 10px 140px; color: var(--dim); font-size: 12px; }
+.font-read button { padding: 2px 9px; font-size: 13px; line-height: 1; }
 .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .hint { color: var(--dim); font-size: 12px; }
 .mono { font-family: var(--mono); font-size: 12px; }
