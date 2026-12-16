@@ -2,7 +2,7 @@ import { createNote, updateNote, setTags, findByHash, bumpSeen, getNote, tagsFor
 import { chat } from './llm.js';
 import { fetchPage } from './fetchpage.js';
 import { promptForNote, promptForUrl, promptForRetag, promptForTags, promptForDiscussion } from './prompts.js';
-import { detectUrls, bareUrlLine, urlKey, hostOf, titleFromUrl, dedupeTags, truncate, normalizeTag, wordCount, extractJson, textHash, condense } from './util.js';
+import { detectUrls, urlKey, hostOf, titleFromUrl, dedupeTags, truncate, normalizeTag, wordCount, extractJson, textHash, condense } from './util.js';
 import { loadConfig, activeConnection } from './config.js';
 
 const queue = [];
@@ -12,9 +12,10 @@ export function queueStats() {
   return { queued: queue.length, running };
 }
 
-export function capture({ input, hint } = {}) {
+export function capture({ input, hint, sourceUrl } = {}) {
   const text = String(input ?? '').trim();
-  if (!text) throw new Error('Nothing to save.');
+  const source = normalizeSource(sourceUrl);
+  if (!text && !source) throw new Error('Nothing to save — add text or a source URL.');
 
   const cfg = loadConfig();
   const urls = detectUrls(text);
@@ -23,7 +24,25 @@ export function capture({ input, hint } = {}) {
   const created = [];
   const deduped = [];
 
-  if (urls.length && prose.length < 40) {
+  if (!text && source) {
+    // Source URL only: the same as pasting a bare link — save and read the page.
+    const key = urlKey(source);
+    const existing = findByHash(key);
+    if (existing) {
+      bumpSeen(existing.id);
+      deduped.push(getNote(existing.id));
+    } else {
+      const id = createNote({
+        kind: 'url',
+        body: condense(source, cfg.maxBodyChars ?? 4096),
+        raw_input: condense(source, cfg.maxBodyChars ?? 4096),
+        source_url: source,
+        source_host: hostOf(source),
+        content_hash: key,
+      });
+      created.push(id);
+    }
+  } else if (urls.length && prose.length < 40) {
     // A paste that is basically just links: one note per link.
     const seen = new Set();
     for (const url of urls.slice(0, 6)) {
@@ -48,11 +67,7 @@ export function capture({ input, hint } = {}) {
     }
   } else {
     // Text (with links inside it, or not). One note, links stay attached in the body.
-    // A paste that is not just a link normally claims no SOURCE URL — unless its
-    // first non-empty line is a single bare URL, which declares the source.
-    // A URL anywhere after text claims nothing.
-    const lead = text.split('\n').map((l) => l.trim()).find(Boolean) ?? '';
-    const declared = bareUrlLine(lead);
+    // The SOURCE is whatever the Source URL box declared, if anything.
     const key = textHash(text);
     const existing = findByHash(key);
     if (existing) {
@@ -65,8 +80,8 @@ export function capture({ input, hint } = {}) {
       body: condense(text, cfg.maxBodyChars ?? 4096),
       raw_input: condense(text, cfg.maxBodyChars ?? 4096),
       full_text: text, // the complete paste, uncapped — what chat reads
-      source_url: declared,
-      source_host: declared ? hostOf(declared) : '',
+      source_url: source,
+      source_host: source ? hostOf(source) : '',
       content_hash: key,
       note: hint || '',
     });
@@ -75,6 +90,18 @@ export function capture({ input, hint } = {}) {
 
   for (const id of created) enqueue(id);
   return { ids: created, deduped, queued: created.length };
+}
+
+// Accept the Source URL box's content: optional scheme ("example.com" -> https://),
+// trailing punctuation trimmed by detectUrls. Anything unparseable is rejected.
+function normalizeSource(raw) {
+  const s = String(raw ?? '').trim();
+  if (!s) return null;
+  if (/\s/.test(s)) throw new Error('Source URL cannot contain spaces.');
+  const candidate = /^https?:\/\//i.test(s) ? s : 'https://' + s.replace(/^\/+/, '');
+  const url = detectUrls(candidate)[0];
+  if (!url || !hostOf(url)) throw new Error('Source URL does not look like a link.');
+  return url;
 }
 
 export function enqueue(id) {

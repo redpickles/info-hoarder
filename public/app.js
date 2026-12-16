@@ -75,14 +75,17 @@ function timeAgo(iso) {
 
 async function save() {
   const box = $('#input');
+  const srcBox = $('#source-url');
   const input = box.value.trim();
-  if (!input) { box.focus(); return; }
+  const sourceUrl = srcBox.value.trim();
+  if (!input && !sourceUrl) { box.focus(); return; }
   const btn = $('#btn-save');
   btn.disabled = true;
   try {
-    const out = await api('/api/capture', { method: 'POST', body: JSON.stringify({ input }) });
+    const out = await api('/api/capture', { method: 'POST', body: JSON.stringify({ input, sourceUrl }) });
     box.value = '';
     box.style.height = '';
+    srcBox.value = '';
     const n = out.ids?.length || 0;
     const dup = out.deduped?.length || 0;
     if (n && dup) toast(`Saved ${n} new, ${dup} already in the vault.`);

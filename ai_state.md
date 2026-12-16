@@ -11,7 +11,7 @@
 - Config: `config.json` (committed defaults) ← `config.local.json` (git-ignored; `saveLocal()` merges patches and force-reloads config).
 
 ## Status & Constraints
-- v0.2.2.0 uncommitted (base-URL `/v1` auto-append + font-size slider); v0.2.1.2 committed. Spec doc deleted by user after committing.
+- v0.2.3.0 uncommitted (Source URL capture box); v0.2.1.2 committed. Spec doc deleted by user after committing.
 - Config is cached -> restart after any change.
 - Never break: raw text stored before the LLM runs; LLM failure -> `failed` + "Re-file with LLM"; page-fetch failure keeps the link `ready` with the error in the summary. `db.requeueStale()` re-queues stuck notes.
 - Caps live in `config.json`; `maxKeyPoints`/`maxBodyChars` aren't in Settings. Never edit `config.local.json` without approval.
@@ -43,8 +43,10 @@ v0.2.1.0 (committed b6c420a): web search in chat.
 - v0.2.1.3 (uncommitted): `apiBase()` in `src/llm.js` strips trailing slashes and appends missing `/v1`; `chatUrl` + `modelsUrl` share it, so base URLs with or without `/v1` both work (verified: stubbed fetch -> `/v1/chat/completions`; live `listModels` -> 13 models both forms). Needs server restart.
 - v0.2.2.0 (uncommitted): Settings font-size slider (80-150%, step 5%) scales TEXT ONLY via `:root --fs` — all style.css font sizes are `calc(px * var(--fs))` (incl. the two `font:` shorthands); spacing/controls stay fixed (zoom was rejected: it scaled the whole UI). Applied live, persisted in localStorage `infohoarder.fontScale` (browser-only; absent/invalid = 100%), ↺ resets. Plugin inputs keep their own sizes (plugins/ read-only). Verified in browser.
 - v0.2.2.0 cont. (uncommitted): ↺ reset icons beside Temperature/Max tags/Max page chars/Parallel jobs/Reasoning budget (same line, after the input). Defaults live in `DEFAULTS` in `src/config.js` (single source), exposed as `defaults` in `GET /api/settings`; buttons carry `data-default`. Verified in browser (server restarted).
+- v0.2.3.0 (uncommitted): Source URL box above the main capture input (`#source-url`). `POST /api/capture` accepts `sourceUrl`; `capture()` normalizes it (scheme-less -> `https://`, spaces rejected) via `normalizeSource` in `src/capture.js`. Top-line bare-URL source parsing removed (`bareUrlLine`/`LINE_URL_RE` deleted from `src/util.js`). Text note takes `source_url` from the box; source-only = url-note path (fetch + dedupe by urlKey). At least one box required. 13/13 scratch tests (`%TEMP%\opencode\source-url-test.mjs`, temp db). UI not browser-verified yet; server restart needed.
 
 ## Immediate Next Actions
-1. Browser check: globe toggle persistence + chip rendering on a searched turn.
+1. Browser check: Source URL box capture flow (restart server first).
+2. Browser check: globe toggle persistence + chip rendering on a searched turn.
 2. Old notes read "Not analyzed yet" for Discussion Points until re-filed.
-3. Awaiting user decision (don't start unprompted): rail-clear widths, `maxKeyPoints` Settings row, dedupe on source edit, skip no-op PATCH, wrap long URLs, motion flicker gate, dead `promptForRetag`.
+4. Awaiting user decision (don't start unprompted): rail-clear widths, `maxKeyPoints` Settings row, dedupe on source edit, skip no-op PATCH, wrap long URLs, motion flicker gate, dead `promptForRetag`.

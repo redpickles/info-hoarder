@@ -69,6 +69,12 @@ button:disabled { opacity: .5; cursor: default; }
 
 /* ---------- capture ---------- */
 .capture { padding: 16px 18px 6px; }
+#source-url {
+  width: 100%; margin-bottom: 8px; font-size: calc(13px * var(--fs));
+  background: var(--bg-2); border: 1px solid var(--line); border-radius: var(--radius);
+  padding: 9px 12px;
+}
+#source-url:focus { border-color: #3d6b52; }
 #input {
   width: 100%; resize: vertical; min-height: 74px; font-size: calc(15px * var(--fs));
   background: var(--bg-2); border: 1px solid var(--line); border-radius: var(--radius);

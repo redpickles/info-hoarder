@@ -128,7 +128,7 @@ async function handle(req, res, url) {
     const body = await readBody(req);
     const input = body.input ?? body.text ?? body.url ?? body.q;
     try {
-      const out = capture.capture({ input, hint: body.hint });
+      const out = capture.capture({ input, hint: body.hint, sourceUrl: body.sourceUrl });
       return ok(res, {
         ...out,
         notes: out.ids.map((id) => db.getNote(id)),
