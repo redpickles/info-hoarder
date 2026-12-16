@@ -174,8 +174,12 @@ function cardHtml(n) {
   const bits = [];
   if (n.kind === 'url' && n.source_host) bits.push(`<span class="src">${esc(n.source_host)}</span>`);
   const tags = (n.tags || []).slice(0, 7).map((t) => `<span class="tag" data-tag="${esc(t)}">${esc(t)}</span>`).join('');
-  const status = n.status !== 'ready'
-    ? `<span class="badge ${n.status}">${n.status === 'processing' ? 'filing…' : 'needs a retry'}</span>` : '';
+  // Failed badge doubles as the retry button: one click re-files, no need to open the note.
+  const status = n.status === 'processing'
+    ? '<span class="badge processing">filing…</span>'
+    : n.status !== 'ready'
+      ? `<button class="badge failed retry" data-reprocess="${n.id}" title="Re-run the LLM filing">needs a retry</button>`
+      : '';
   const preview = n.snippet ? markSafe(clip(n.snippet, 300)) : esc(clip(n.summary || '', 260));
   const filedAt = state.filedAt[n.id];
   const glow = filedAt !== undefined && Date.now() - filedAt < 8000;
@@ -1036,6 +1040,13 @@ document.addEventListener('keydown', (e) => {
   if (e.key === '/') { e.preventDefault(); $('#search').focus(); }
   if (e.key === 'p') { e.preventDefault(); pasteClipboard(); }
 });
+
+// Scroll to top pill: appears once the page is scrolled past the viewport height.
+const toTop = $('#to-top');
+window.addEventListener('scroll', () => {
+  toTop.classList.toggle('hidden', window.scrollY < window.innerHeight);
+}, { passive: true });
+toTop.addEventListener('click', () => window.scrollTo({ top: 0, behavior: 'smooth' }));
 
 // Editing in the detail panel saves as soon as you leave the field.
 document.addEventListener('change', async (e) => {

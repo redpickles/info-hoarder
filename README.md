@@ -1,6 +1,6 @@
 # Info Hoarder
 
-**Version 0.2.4.0**
+**Version 0.2.4.2**
 
 Paste a URL, paste a thought, hit save. An LLM reads it, titles it, categorizes it, tags it,
 and files it. Later you type a keyword and it comes back.
@@ -127,8 +127,9 @@ input ─► only a link? ─► fetch page ─► readable text ─► LLM fili
 ```
 
 A capture is never lost if the LLM or the site fails: the raw text is stored immediately, the
-note is marked `needs a retry`, and **Re-file with LLM** runs it again — against whatever
-connection is active in Settings, so fixing the connection is enough to unstick it.
+note is marked `needs a retry`, and one click on that badge (or **Re-file with LLM** in the
+detail panel) runs it again — against whatever connection is active in Settings, so fixing the
+connection is enough to unstick it.
 
 ## Files
 

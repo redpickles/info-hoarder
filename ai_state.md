@@ -11,9 +11,9 @@
 - Config: `config.json` (committed defaults) ← `config.local.json` (git-ignored; `saveLocal()` merges patches and force-reloads config).
 
 ## Status & Constraints
-- v0.2.4.0 uncommitted (bookmarklet feature removed); v0.2.1.2 committed. Spec doc deleted by user after committing.
+- v0.2.4.2 uncommitted (scroll-to-top pill + one-click retry badge); last commit `remove bookmarklet feature`.
 - Config is cached -> restart after any change.
-- Never break: raw text stored before the LLM runs; LLM failure -> `failed` + "Re-file with LLM"; page-fetch failure keeps the link `ready` with the error in the summary. `db.requeueStale()` re-queues stuck notes.
+- Never break: raw text stored before the LLM runs; LLM failure -> `failed` + clickable "needs a retry" badge / "Re-file with LLM"; page-fetch failure keeps the link `ready` with the error in the summary. `db.requeueStale()` re-queues stuck notes.
 - Caps live in `config.json`; `maxKeyPoints`/`maxBodyChars` aren't in Settings. Never edit `config.local.json` without approval.
 - Unsloth: slider 0 -> thinking off; nonzero slider -> thinking on, size knobs ignored. Lists downloaded models; unloaded picks rejected unless "Switch model by request" is on. Active profile: RYZEN1700 at `http://10.0.0.35:8888/v1`.
 
@@ -45,6 +45,8 @@ v0.2.1.0 (committed b6c420a): web search in chat.
 - v0.2.2.0 cont. (uncommitted): ↺ reset icons beside Temperature/Max tags/Max page chars/Parallel jobs/Reasoning budget (same line, after the input). Defaults live in `DEFAULTS` in `src/config.js` (single source), exposed as `defaults` in `GET /api/settings`; buttons carry `data-default`. Verified in browser (server restarted).
 - v0.2.3.0 (uncommitted): Source URL box above the main capture input (`#source-url`). `POST /api/capture` accepts `sourceUrl`; `capture()` normalizes it (scheme-less -> `https://`, spaces rejected) via `normalizeSource` in `src/capture.js`. Top-line bare-URL source parsing removed (`bareUrlLine`/`LINE_URL_RE` deleted from `src/util.js`). Text note takes `source_url` from the box; source-only = url-note path (fetch + dedupe by urlKey). At least one box required. 13/13 scratch tests (`%TEMP%\opencode\source-url-test.mjs`, temp db).
 - v0.2.4.0 (uncommitted): bookmarklet feature removed entirely — `/bookmarklet` page, `/api/bookmarklet`, Settings section + copy handler, `saved=1` toast, README line. Any saved browser bookmark pointing at `/bookmarklet` is now dead (user told to delete it). Verified: grep clean, `node --check` ok, live 404 on `/api/bookmarklet`.
+- v0.2.4.1 (uncommitted): scroll-to-top pill (`#to-top`, fixed bottom-center, ghost style, radius 999px, wide chevron SVG — no text). Shows when `scrollY >= innerHeight` (passive scroll listener in `public/app.js`); smooth-scrolls to top on click. Static files -> no server restart needed, just refresh.
+- v0.2.4.2 (uncommitted): failed card badge is now `<button class="badge failed retry" data-reprocess>` — one-click re-file from the list via the existing global handler; `processing` stays a plain span. `.badge.retry` gets cursor + hover tint. Browser-verified on note 55: click -> processing -> attempt ran -> failed again (Unsloth at 10.0.0.35:8888 unreachable, connection issue not UI) -> badge back.
 
 ## Immediate Next Actions
 1. Browser check: Source URL box capture flow (restart server first).
