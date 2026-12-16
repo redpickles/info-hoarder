@@ -305,6 +305,10 @@ textarea.line[data-field=summary] { min-height: 150px; }
 .sheet p.lead { color: var(--muted); font-size: calc(13px * var(--fs)); margin: 0 0 16px; }
 .row { display: grid; grid-template-columns: 130px 1fr; gap: 10px; align-items: center; margin: 8px 0; }
 .row label { color: var(--dim); font-size: calc(12.5px * var(--fs)); }
+/* Numeric row: input/slider with a ↺ reset button beside it on the same line */
+.row .ctl { display: flex; align-items: center; gap: 8px; }
+.row .ctl input { flex: 1; }
+.row-reset { padding: 2px 9px; font-size: calc(13px * var(--fs)); line-height: 1; }
 /* Reasoning budget slider in Settings: 0..4096 tokens, steps of 256 */
 input.slider { width: 100%; height: 26px; background: transparent; border: none; padding: 0; }
 input.slider::-webkit-slider-runnable-track { height: 6px; border-radius: 999px; background: var(--bg-3); }

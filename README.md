@@ -34,7 +34,8 @@ Open **Settings → LLM connection** and add one or more profiles: a name, a bas
 connection's API key. A base URL works with or without a trailing `/v1` — the app appends it when
 missing. Settings also has a **Font size** slider (80–150%) that grows or shrinks text only — spacing and
 controls stay as designed; it is stored in your browser only, and the ↺ button resets it to the
-default 100%. The circled row is the **active** connection — it files every note. Profiles
+default 100%. Each numeric setting (Temperature, Max tags, Max page chars, Parallel jobs,
+Reasoning budget) has its own ↺ that restores the app's default value. The circled row is the **active** connection — it files every note. Profiles
 live in your browser (managed by the `llm-connection-manager` plugin in `plugins/`), each keeps its
 own key, and the active one is mirrored to git-ignored `config.local.json` so filings survive
 restarts. Test the connection from the panel; the model dropdown lists what the server offers, or

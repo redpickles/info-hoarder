@@ -42,6 +42,7 @@ v0.2.1.0 (committed b6c420a): web search in chat.
 - v0.2.1.2 (uncommitted): global keydown handler checks `e.composedPath()` for INPUT/TEXTAREA/SELECT, not `document.activeElement` — plugin inputs sit in an open shadow root where activeElement is the host, so "/" used to hijack focus to `#search` (verified in browser).
 - v0.2.1.3 (uncommitted): `apiBase()` in `src/llm.js` strips trailing slashes and appends missing `/v1`; `chatUrl` + `modelsUrl` share it, so base URLs with or without `/v1` both work (verified: stubbed fetch -> `/v1/chat/completions`; live `listModels` -> 13 models both forms). Needs server restart.
 - v0.2.2.0 (uncommitted): Settings font-size slider (80-150%, step 5%) scales TEXT ONLY via `:root --fs` — all style.css font sizes are `calc(px * var(--fs))` (incl. the two `font:` shorthands); spacing/controls stay fixed (zoom was rejected: it scaled the whole UI). Applied live, persisted in localStorage `infohoarder.fontScale` (browser-only; absent/invalid = 100%), ↺ resets. Plugin inputs keep their own sizes (plugins/ read-only). Verified in browser.
+- v0.2.2.0 cont. (uncommitted): ↺ reset icons beside Temperature/Max tags/Max page chars/Parallel jobs/Reasoning budget (same line, after the input). Defaults live in `DEFAULTS` in `src/config.js` (single source), exposed as `defaults` in `GET /api/settings`; buttons carry `data-default`. Verified in browser (server restarted).
 
 ## Immediate Next Actions
 1. Browser check: globe toggle persistence + chip rendering on a searched turn.

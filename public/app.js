@@ -708,6 +708,14 @@ async function openSettings() {
     paint();
     sld.addEventListener('input', paint);
   }
+  // The ↺ beside each numeric row restores the app default (server `defaults`);
+  // the input event keeps dependents (like the reasoning readout) in sync.
+  $$('#modal .row-reset').forEach((b) => b.addEventListener('click', () => {
+    const inp = $(`#modal #${b.dataset.reset}`);
+    if (!inp) return;
+    inp.value = b.dataset.default;
+    inp.dispatchEvent(new Event('input', { bubbles: true }));
+  }));
   // Font size: the slider and reset button apply live and persist to localStorage.
   const fsld = $('#modal #s-font');
   const fread = $('#modal #font-read');
@@ -799,11 +807,11 @@ function settingsHtml(settings) {
         : '<p class="hint">The llm-connection-manager plugin file is missing — filings still use the connection saved on the server.</p>'}
     </div>
 
-    <div class="row"><label>Temperature</label><input class="line" id="s-temp" type="number" step="0.05" min="0" max="1.5" value="${settings.temperature}"></div>
-    <div class="row"><label>Max tags</label><input class="line" id="s-maxtags" type="number" min="3" max="20" value="${settings.maxTags}"></div>
-    <div class="row"><label>Max page chars</label><input class="line" id="s-maxchars" type="number" min="2000" max="60000" step="1000" value="${settings.maxContentChars}"></div>
-    <div class="row"><label>Parallel jobs</label><input class="line" id="s-parallel" type="number" min="1" max="4" value="${settings.maxParallel}"></div>
-    <div class="row"><label>Reasoning budget</label><input class="slider" type="range" id="s-reason" min="0" max="4096" step="256" value="${settings.reasoningBudget ?? 0}"></div>
+    <div class="row"><label>Temperature</label><div class="ctl"><input class="line" id="s-temp" type="number" step="0.05" min="0" max="1.5" value="${settings.temperature}"><button class="ghost row-reset" data-reset="s-temp" data-default="${settings.defaults?.temperature}" title="Reset to default">↺</button></div></div>
+    <div class="row"><label>Max tags</label><div class="ctl"><input class="line" id="s-maxtags" type="number" min="3" max="20" value="${settings.maxTags}"><button class="ghost row-reset" data-reset="s-maxtags" data-default="${settings.defaults?.maxTags}" title="Reset to default">↺</button></div></div>
+    <div class="row"><label>Max page chars</label><div class="ctl"><input class="line" id="s-maxchars" type="number" min="2000" max="60000" step="1000" value="${settings.maxContentChars}"><button class="ghost row-reset" data-reset="s-maxchars" data-default="${settings.defaults?.maxContentChars}" title="Reset to default">↺</button></div></div>
+    <div class="row"><label>Parallel jobs</label><div class="ctl"><input class="line" id="s-parallel" type="number" min="1" max="4" value="${settings.maxParallel}"><button class="ghost row-reset" data-reset="s-parallel" data-default="${settings.defaults?.maxParallel}" title="Reset to default">↺</button></div></div>
+    <div class="row"><label>Reasoning budget</label><div class="ctl"><input class="slider" type="range" id="s-reason" min="0" max="4096" step="256" value="${settings.reasoningBudget ?? 0}"><button class="ghost row-reset" data-reset="s-reason" data-default="${settings.defaults?.reasoningBudget ?? 0}" title="Reset to default">↺</button></div></div>
     <div class="reason-read" id="reason-read">${settings.reasoningBudget ?? 0} tokens — ${esc(reasonNote(settings.reasoningBudget ?? 0))}</div>
     <div class="row"><label>Font size</label><input class="slider" type="range" id="s-font" min="${FONT_MIN}" max="${FONT_MAX}" step="0.05" value="${state.fontScale}"></div>
     <div class="font-read"><span id="font-read">${Math.round(state.fontScale * 100)}%</span><button class="ghost" data-font-reset title="Reset font size to default (100%)">↺</button><span class="hint">Applies instantly and stays in this browser only.</span></div>

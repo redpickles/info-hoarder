@@ -64,16 +64,28 @@ export function activeConnection() {
   };
 }
 
+// The app's default values for the numeric Settings fields — the single source
+// of truth publicSettings() falls back to, and what the Settings reset icons
+// restore (exposed as `defaults` so the UI never hard-codes copies).
+export const DEFAULTS = {
+  temperature: 0.2,
+  maxTags: 16,
+  maxContentChars: 14000,
+  maxParallel: 1,
+  reasoningBudget: 0,
+};
+
 export function publicSettings() {
   const c = loadConfig();
   const a = activeConnection();
   return {
     port: c.port,
-    temperature: c.temperature ?? 0.2,
-    maxTags: c.maxTags ?? 16,
-    maxContentChars: c.maxContentChars ?? 14000,
-    maxParallel: c.maxParallel ?? 1,
-    reasoningBudget: Math.max(0, Math.min(4096, Math.round((c.reasoningBudget ?? 0) / 256) * 256)),
+    temperature: c.temperature ?? DEFAULTS.temperature,
+    maxTags: c.maxTags ?? DEFAULTS.maxTags,
+    maxContentChars: c.maxContentChars ?? DEFAULTS.maxContentChars,
+    maxParallel: c.maxParallel ?? DEFAULTS.maxParallel,
+    reasoningBudget: Math.max(0, Math.min(4096, Math.round((c.reasoningBudget ?? DEFAULTS.reasoningBudget) / 256) * 256)),
+    defaults: { ...DEFAULTS },
     dataDir: String(c.dataDir ?? '').trim() || path.dirname(String(c.db || 'data/notes.db')),
     // The key itself is never exposed here — only whether one is set.
     llm: a ? { name: a.name, baseUrl: a.baseUrl, model: a.model, hasKey: !!a.apiKey } : null,
