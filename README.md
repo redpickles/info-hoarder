@@ -1,6 +1,6 @@
 # Info Hoarder
 
-**Version 0.2.3.0**
+**Version 0.2.4.0**
 
 Paste a URL, paste a thought, hit save. An LLM reads it, titles it, categorizes it, tags it,
 and files it. Later you type a keyword and it comes back.
@@ -110,7 +110,6 @@ type an id when it lists nothing.
   they described the old page — the filed text is never re-fetched, and the dedupe key still holds
   the previous URL, so an edit moves where the link points without changing what was filed.
 - **Keyboard:** `i` capture · `/` search · `p` clipboard · `Ctrl+Enter` save · `Esc` close.
-- **Bookmarklet** (Settings) saves the current page title + URL + selection in one click.
 - **Terminal:** `npm run save -- "the link"`, `echo "thought" | node cli.js`,
   `node cli.js find postgres`, `node cli.js tags`. Captures file with the active connection
   from Settings.

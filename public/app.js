@@ -821,13 +821,6 @@ function settingsHtml(settings) {
     <div class="row"><label>Data folder</label><input class="line" id="s-data" value="${esc(settings.dataDir || 'data')}" placeholder="data"></div>
 
     <div class="d-section">
-      <div class="d-label">Bookmarklet</div>
-      <p class="hint">Copy this, then create a bookmark and paste it as the address. Drag it to your bookmarks bar for one-click saving of any page (with your selected text, if any).</p>
-      <textarea class="line mono" id="bm-code" rows="3" readonly spellcheck="false">javascript:(function(){var u=location.href,t=document.title,s=document.getSelection().toString();var d=encodeURIComponent(t+'\\n'+u+(s?'\\n\\n'+s:''));location.href='http://localhost:${settings.port}/bookmarklet?d='+d;})()</textarea>
-      <div class="spread"><button class="ghost" data-copy-bm>Copy bookmarklet</button><span class="hint">Chrome treats http://localhost as secure, so this works from https pages too.</span></div>
-    </div>
-
-    <div class="d-section">
       <div class="d-label">Reasoning monitor</div>
       <p class="hint">Opens a console window that asks the active connection the same puzzle twice: reasoning 0 and the current slider value, then prints both token counts and a verdict. Counts jump -> the backend honors the slider; identical counts -> it ignores the parameter (nothing breaks). The server window also logs one <span class="mono">[llm] budget=… reasoning_chars=…</span> line per filing: move the slider, re-file a note, watch the number change.</p>
       <div class="spread"><button class="ghost" data-probe-reason>Probe reasoning</button></div>
@@ -891,7 +884,7 @@ function disarmDelete() {
 }
 
 document.addEventListener('click', async (e) => {
-  const t = e.target.closest('[data-id],[data-tag],[data-cat],[data-open],[data-close],[data-x],[data-clear],[data-del],[data-pin],[data-reprocess],[data-copy],[data-copy-bm],[data-save],[data-chat],[data-chat-close],[data-chat-send],[data-chat-stop],[data-chat-websearch],[data-src],[data-src-update],[data-src-cancel],[data-addtags],[data-rmtag],[data-save-settings],[data-probe-reason],[data-tab],[data-stop]');
+  const t = e.target.closest('[data-id],[data-tag],[data-cat],[data-open],[data-close],[data-x],[data-clear],[data-del],[data-pin],[data-reprocess],[data-copy],[data-save],[data-chat],[data-chat-close],[data-chat-send],[data-chat-stop],[data-chat-websearch],[data-src],[data-src-update],[data-src-cancel],[data-addtags],[data-rmtag],[data-save-settings],[data-probe-reason],[data-tab],[data-stop]');
   // Any click outside an armed Delete disarms it (and clears its timeout).
   if (!(t && t.dataset.del && t.dataset.armed)) disarmDelete();
   if (!t) return;
@@ -931,11 +924,6 @@ document.addEventListener('click', async (e) => {
     toast(`Re-filing with ${esc(state.llm?.name || 'the LLM')}…`);
     pollQueue(true);
     return;
-  }
-  if ('copyBm' in t.dataset) {
-    const code = $('#bm-code').value;
-    await navigator.clipboard.writeText(code).catch(() => {});
-    return toast('Bookmarklet copied. Create a bookmark and paste it as the address.');
   }
   if ('copy' in t.dataset) {
     if (!t.dataset.copy) return toast('This note has no link to copy.', true);
@@ -1082,7 +1070,6 @@ async function boot() {
   loadTags();
   pollQueue(true);
   pollTimer = setInterval(pollQueue, 2500);
-  if (location.search.includes('saved=1')) toast('Saved from the bookmarklet. Filing…');
   const hash = location.hash.match(/^#(\d+)$/);
   if (hash) openDetail(hash[1]);
 }

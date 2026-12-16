@@ -92,17 +92,8 @@ async function handle(req, res, url) {
 
   if (method === 'OPTIONS') return send(res, 204, '');
 
-  // The bookmarklet lands on a page route, so it has to be handled before static files.
+  // cfg is read per request so Settings changes apply without a restart.
   const cfg = loadConfig();
-  if (route === '/bookmarklet' && method === 'GET') {
-    const d = decodeURIComponent(url.searchParams.get('d') || '');
-    const html = `<!doctype html><meta charset="utf-8"><title>Save to Info Hoarder</title>
-<body style="font:14px system-ui;background:#111;color:#eee;padding:24px">
-<p>Saving this page to Info Hoarder…</p>
-<script>fetch('/api/capture',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({input:${JSON.stringify(d).replace(/</g, '\\u003c')}})}).then(function(){location.replace('http://localhost:${cfg.port}/?saved=1')}).catch(function(){document.body.innerHTML='<p style="color:#f66">Save failed. Is Info Hoarder running?</p>'})</script>
-</body>`;
-    return send(res, 200, html, 'text/html; charset=utf-8');
-  }
 
   if (!route.startsWith('/api/')) {
     // Plugin files are served from the highest-version copy found in plugins/
@@ -375,12 +366,6 @@ async function handle(req, res, url) {
       added++;
     }
     return ok(res, { added, skipped });
-  }
-
-  if (route === '/api/bookmarklet' && method === 'GET') {
-    const port = cfg.port;
-    const code = `javascript:(function(){var u=location.href,t=document.title,s=document.getSelection().toString();var d=encodeURIComponent(t+'\\n'+u+(s?'\\n\\n'+s:''));location.href='http://localhost:${port}/bookmarklet?d='+d;})()`;
-    return ok(res, { code, href: `http://localhost:${port}/bookmarklet` });
   }
 
   return bad(res, 'No such API route', 404);
